@@ -33,6 +33,12 @@ ENV CGO_ENABLED=0
 COPY --from=voice /opt/voice /opt/voice
 RUN go test -v ./... && go build -trimpath -ldflags="-s -w" -o /bin/niva .
 
+# Pin the signed release served by Profile. Keep signing material out of the image.
+FROM voice AS installer
+WORKDIR /tmp
+RUN curl --proto '=https' --proto-redir '=https' -fLsS --retry 3 https://github.com/mr-kunal-07/Niva-Dr/releases/download/v1.0.1/Niva-Clinic.apk -o Niva-Clinic.apk \
+    && echo "0572f3fd316f58925d858eeea9bb19ae435347b989b8b5ada0e4cf9640c3dd6a  Niva-Clinic.apk" | sha256sum -c -
+
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libstdc++6 \
     && rm -rf /var/lib/apt/lists/*
@@ -42,6 +48,7 @@ COPY --from=voice /opt/voice /opt/voice
 RUN /opt/voice/whisper-cli --help >/dev/null 2>&1
 COPY --from=ui /src/client/dist /opt/niva/client/dist
 COPY --from=api /bin/niva /opt/niva/server/niva
+COPY --from=installer ["/tmp/Niva-Clinic.apk", "/opt/niva/mobile apk/Niva-Clinic.apk"]
 ENV GOMEMLIMIT=160MiB GOMAXPROCS=2 PORT=10000
 USER 65532:65532
 EXPOSE 10000

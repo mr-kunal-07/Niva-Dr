@@ -8,7 +8,7 @@ If the APK includes your clinic's HTTPS address, a new installation connects the
 
 Updates preserve any address you explicitly saved, including USB. To switch back, log out if signed in, open **Connection**, tap **Use clinic server** and then **Save connection**. That shortcut appears only in builds with a bundled address. You can also enter the trusted HTTPS address manually, for example `https://clinic.example.in`. Use an origin without a path, credentials, query or fragment.
 
-For a hosted deployment, the [clinic server](../README.md) must serve the web portal and API at that address with matching `PUBLIC_ORIGIN`. Complete the initial owner setup before exposing it. Use an address accessible to patients when sharing self-booking links. Building an APK does not deploy a server.
+For a hosted deployment, the [clinic server](../README.md) must serve the web portal and API at that address with matching `PUBLIC_ORIGIN` (Render uses its assigned hostname automatically). Complete the initial owner setup before exposing it. Use an address accessible to patients when sharing self-booking links. Building an APK does not deploy a server.
 
 ## Connect an Android phone by USB
 
