@@ -1,0 +1,247 @@
+@media (max-width: 770px) {
+  :root {
+    --phone-nav: calc(64px + env(safe-area-inset-bottom));
+    scroll-padding-block: 16px calc(var(--phone-nav) + 12px);
+  }
+  .sidebar {
+    padding: 5px 4px calc(5px + env(safe-area-inset-bottom));
+    box-shadow: 0 -2px 12px #15393206;
+    z-index: 7;
+  }
+  .sidebar nav {
+    gap: 0;
+    grid-template-columns: 1fr 1.06fr 1.05fr 1.19fr 0.95fr;
+  }
+  .sidebar nav a {
+    min-height: 53px;
+    gap: 4px;
+    font-weight: 570;
+    font-size: clamp(11px, 3.1vw, 12px);
+    letter-spacing: -0.025em;
+  }
+  .sidebar nav svg {
+    width: 22px;
+    height: 22px;
+  }
+  .sidebar nav .active {
+    font-weight: 680;
+  }
+  .sidebar nav .active svg {
+    stroke-width: 2.1;
+  }
+  .content {
+    padding-bottom: calc(var(--phone-nav) + 16px);
+  }
+  .phone-typing .sidebar {
+    display: none;
+  }
+  .phone-typing {
+    --phone-nav: 0px;
+  }
+  .topbar {
+    padding-top: env(safe-area-inset-top);
+    height: calc(58px + env(safe-area-inset-top));
+  }
+  .topbar .primary,
+  .content .primary,
+  .content .secondary,
+  dialog .primary,
+  dialog .secondary,
+  .login .primary,
+  .apt-public .primary {
+    min-height: 44px;
+  }
+  .topbar .clinic,
+  .profile-grid .link,
+  .status-actions .link,
+  .reminder .link,
+  .visit-actions .link,
+  .visit .report-link,
+  .back.standalone {
+    min-height: 44px;
+  }
+  .content .status-select,
+  .apt-tools select,
+  .content input:not([type="checkbox"], [type="file"], [type="date"]),
+  .content textarea,
+  .apt-public input:not([type="date"]),
+  dialog input:not([type="checkbox"], [type="file"], [type="date"]) {
+    font-size: 16px;
+    min-height: 44px;
+  }
+  .content .date-control .icon,
+  .content .password .icon,
+  .login .password .icon,
+  dialog header button.icon,
+  .report-entry .icon {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .phone-typing .auth .scene {
+    display: none;
+  }
+  dialog[open] {
+    max-height: calc(var(--phone-height, 100dvh) - 16px);
+    overscroll-behavior: contain;
+    scroll-padding-block: 68px 78px;
+  }
+  dialog header {
+    padding-block: 4px;
+  }
+  .content .filters .switch button {
+    min-height: 38px;
+  }
+  .content .check,
+  dialog .check {
+    min-height: 44px;
+  }
+  .content .check input[type="checkbox"],
+  dialog .check input[type="checkbox"] {
+    width: 20px;
+    height: 20px;
+  }
+  .content input,
+  .content textarea,
+  dialog input,
+  dialog textarea {
+    scroll-margin-block: 10px;
+  }
+  .profile-grid .patient-links .secondary {
+    font-size: 13px;
+  }
+  .toast {
+    bottom: calc(var(--phone-nav) + 16px);
+    pointer-events: none;
+  }
+  body:has(.visit-launch) .toast {
+    bottom: calc(var(--phone-nav) + 70px);
+  }
+}
+
+@media screen and (max-width: 770px) {
+  dialog.phone-sheet[open] {
+    position: fixed;
+    inset: auto 0
+      calc(100dvh - var(--phone-height, 100dvh) - var(--phone-top, 0px));
+    width: 100%;
+    max-width: 100%;
+    max-height: calc(
+      var(--phone-height, 100dvh) - 12px - env(safe-area-inset-top)
+    );
+    margin: 0;
+    border-radius: 8px 8px 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+    box-shadow: 0 -8px 32px #163e3820;
+  }
+  dialog.phone-sheet > header {
+    min-height: 54px;
+    gap: 10px;
+    padding-inline: 16px 10px;
+  }
+  dialog.phone-sheet:not(:has(form, input, select, textarea)) > header {
+    touch-action: none;
+    padding-top: 10px;
+  }
+  dialog.phone-sheet:not(:has(form, input, select, textarea)) > header::before {
+    content: "";
+    position: absolute;
+    top: 6px;
+    left: calc(50% - 18px);
+    width: 36px;
+    height: 4px;
+    border-radius: 8px;
+    background: #ccdad7;
+  }
+  dialog.phone-sheet .stack > .actions.end {
+    flex-wrap: wrap;
+  }
+  dialog.phone-sheet > header h2 {
+    overflow-wrap: anywhere;
+  }
+  .phone-sheet .link,
+  .phone-sheet .icon {
+    min-height: 44px;
+  }
+  .phone-sheet .icon {
+    min-width: 44px;
+  }
+  .phone-sheet select,
+  .auth input,
+  .phone-directory input,
+  .content select {
+    font-size: 16px;
+  }
+  .phone-sheet .search {
+    min-width: 0;
+  }
+  .card:has(> .recent-patients) a.link,
+  .recent-patients .identity {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
+  .content .photo-options .icon {
+    width: 44px;
+    height: 44px;
+  }
+  .phone-directory .phone-list strong {
+    word-break: break-word;
+  }
+  .profile-grid .text-row {
+    overflow-wrap: anywhere;
+  }
+  .pager .icon {
+    width: 44px;
+    height: 44px;
+  }
+  .phone-patient .profile-grid,
+  .mobile-returns,
+  .phone-directory {
+    touch-action: pan-y pinch-zoom;
+  }
+}
+@media screen and (max-width: 770px) and (prefers-reduced-motion: no-preference) {
+  @keyframes sheet-in {
+    from {
+      opacity: 0.4;
+      transform: translateY(30px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes phone-in {
+    from {
+      opacity: 0.55;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  dialog.phone-sheet[open] {
+    animation: sheet-in 0.19s ease-out;
+  }
+  dialog[open]::backdrop,
+  .phone-patient .profile-grid > .card,
+  .phone-patient .profile-grid > aside,
+  .phone-patient .profile-grid > div > section,
+  .mobile-returns article,
+  .visit-form .visit-panel {
+    animation: phone-in 0.16s ease-out;
+  }
+  .sidebar nav a,
+  .phone-tabs button,
+  .phone-options a {
+    transition:
+      background-color 0.16s ease,
+      color 0.16s ease;
+  }
+  .phone-tabs button:active,
+  .phone-options a:active,
+  .phone-sheet .link:active,
+  .sidebar nav a:active {
+    background-color: #e0f1eb;
+    border-radius: 8px;
+  }
+}

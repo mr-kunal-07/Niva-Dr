@@ -1,0 +1,33 @@
+@media (max-width: 770px) {
+  .phone-install {
+    margin-top: var(--gap);
+  }
+  .phone-install .between {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .phone-install button {
+    min-height: 44px;
+  }
+  .phone-install small,
+  .phone-install p {
+    display: block;
+    margin-top: 6px;
+  }
+  .phone-install p {
+    font-size: 14px;
+    line-height: 1.5;
+  }
+}
+
+@media (max-width: 400px) {
+  .profile-actions {
+    gap: 6px;
+  }
+  .profile-actions .secondary,
+  .profile-actions .primary {
+    font-size: 13px;
+    padding-inline: 8px;
+    gap: 4px;
+  }
+}

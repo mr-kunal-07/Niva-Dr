@@ -1,0 +1,6 @@
+# Private access behind the clinic's network controls. Supply the same PUBLIC_ORIGIN as the Go service.
+{$PUBLIC_ORIGIN} {
+    tls "{$CLINIC_CERT_FILE}" "{$CLINIC_KEY_FILE}"
+    header Strict-Transport-Security "max-age=31536000"
+    reverse_proxy 127.0.0.1:8787
+}

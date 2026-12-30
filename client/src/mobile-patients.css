@@ -1,0 +1,198 @@
+.direct-content {
+  display: contents;
+}
+@media (max-width: 770px) {
+  .phone-patient .phone-hold {
+    display: contents;
+  }
+  .phone-patient .phone-hold > section {
+    display: none;
+  }
+  .phone-directory .filters {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: #fff;
+    padding: 8px 0;
+    gap: 6px;
+  }
+  .phone-directory {
+    padding-top: 0;
+  }
+  .phone-directory .search {
+    width: 100%;
+  }
+  .phone-list article,
+  .phone-bill {
+    border-top: 1px solid var(--line);
+    padding: 10px 0 4px;
+  }
+  .phone-list article > .between {
+    gap: 4px;
+  }
+  .phone-options {
+    display: flex;
+    align-items: center;
+  }
+  .phone-options > * {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    color: var(--green);
+  }
+  .patient-entry {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 56px;
+  }
+  .patient-entry > div {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .patient-entry strong {
+    font-size: 15px;
+  }
+  .patient-entry .avatar {
+    width: 42px;
+    height: 42px;
+  }
+  .phone-tabs,
+  .phone-totals {
+    display: flex;
+    align-items: stretch;
+  }
+  .phone-tabs {
+    background: #e9f2ef;
+    border-radius: 8px;
+    padding: 3px;
+    position: sticky;
+    top: 0;
+    z-index: 2;
+  }
+  .phone-tabs button {
+    flex: 1;
+    min-height: 44px;
+    font-size: clamp(12px, 3.35vw, 14px);
+    color: #435f59;
+    font-weight: 580;
+  }
+  .phone-tabs button[aria-pressed="true"] {
+    color: var(--green);
+    background: #fff;
+    border-radius: 8px;
+    box-shadow: 0 2px 5px #12332213;
+  }
+  .phone-totals > div {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    text-align: center;
+    padding: 8px 4px;
+    font-size: 16px;
+  }
+  .phone-totals > div + div {
+    border-left: 1px solid var(--line);
+  }
+  .phone-patient .profile {
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: nowrap;
+  }
+  .phone-patient .profile .identity {
+    min-width: 0;
+  }
+  .phone-patient .profile .icon {
+    width: 44px;
+    height: 44px;
+  }
+  .delete-patient .actions button {
+    flex: 1 0 auto;
+    padding-inline: 8px;
+  }
+  .phone-patient .patient-links {
+    display: flex;
+    gap: 6px;
+  }
+  .phone-patient .patient-links a {
+    flex: auto;
+    padding-inline: 6px;
+    min-height: 44px;
+  }
+  .phone-patient:has(.visit-launch) {
+    padding-bottom: 60px;
+  }
+  .phone-typing .visit-launch:not(:has(:focus)) {
+    display: none;
+  }
+  .visit-launch {
+    position: fixed;
+    bottom: var(--phone-nav);
+    left: 0;
+    right: 0;
+    background: var(--paper);
+    padding: 7px 12px;
+    z-index: 4;
+    border-top: 1px solid var(--line);
+  }
+  .visit-launch button {
+    width: 100%;
+  }
+  .phone-bill p {
+    overflow-wrap: anywhere;
+    margin-bottom: 6px;
+  }
+  .phone-bill .link {
+    min-height: 44px;
+  }
+  .after-register {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .after-register select {
+    flex: 1;
+    min-width: 0;
+    min-height: 44px;
+  }
+  @media (max-width: 378px) {
+    .after-register {
+      align-items: stretch;
+      flex-direction: column;
+      gap: 4px;
+    }
+  }
+  .registration-actions {
+    padding: 2px 0;
+  }
+  .after-register label {
+    font-size: 13px;
+  }
+  .after-register select {
+    padding-inline: 7px;
+  }
+  .content form:has(.after-register) {
+    gap: 10px;
+  }
+  .phone-directory .switch {
+    flex: 1;
+    max-width: 100%;
+  }
+  .phone-directory .switch button {
+    flex: 1;
+  }
+  @media (max-width: 350px) {
+    .phone-patient .patient-links a {
+      font-size: 11px;
+      padding-inline: 4px;
+    }
+    .registration-actions {
+      gap: 6px;
+    }
+    .registration-actions > * {
+      font-size: 12px;
+    }
+  }
+}

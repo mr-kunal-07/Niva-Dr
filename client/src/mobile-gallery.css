@@ -1,0 +1,217 @@
+@media (max-width: 770px) {
+  .phone-reports .report-heading {
+    padding-bottom: 8px;
+  }
+  .phone-reports .line-item {
+    display: grid;
+    grid-template-columns: 40px minmax(0, 1fr) 18px;
+    gap: 11px;
+    align-items: center;
+    min-height: 68px;
+    text-align: left;
+    width: 100%;
+    overflow-wrap: anywhere;
+  }
+  .phone-reports .line-item small {
+    margin-top: 2px;
+  }
+  .file-image,
+  .file-pdf {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 44px;
+    border-radius: 8px;
+    background: var(--mint);
+    color: var(--green);
+  }
+  .file-image svg,
+  .file-pdf svg {
+    width: 21px;
+    height: 21px;
+  }
+  .file-pdf {
+    background: #fcf0ed;
+    color: #aa3d27;
+  }
+  .report-heading .switch button {
+    width: 44px;
+    min-height: 40px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+  }
+  .report-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(122px, 100%), 1fr));
+    align-items: start;
+    gap: 12px 8px;
+  }
+  .report-card {
+    min-width: 0;
+    display: grid;
+    text-align: left;
+    gap: 6px;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+  .report-card > span:first-child {
+    position: relative;
+    width: 100%;
+    height: clamp(108px, 30vw, 145px);
+    align-content: center;
+    gap: 4px;
+  }
+  .report-card canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    border-radius: 8px;
+    background: #edf2f1;
+  }
+  .report-card svg {
+    width: 30px;
+    height: 30px;
+  }
+  .report-card strong {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .report-card small {
+    font-size: 11.5px;
+    margin-top: 1px;
+  }
+  dialog[open]:has(> .report-screen) {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    inset: 0;
+    width: 100%;
+    height: var(--phone-height, 100dvh);
+    max-height: 100dvh;
+    max-width: none;
+    border: none;
+    border-radius: 0;
+    padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+    overflow: hidden;
+    margin: 0;
+  }
+  .report-screen {
+    min-height: 0;
+    min-width: 0;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .file-heading,
+  .file-tools,
+  .file-pages,
+  .file-controls {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+  }
+  .file-heading {
+    text-align: center;
+    padding: 5px 8px;
+  }
+  .file-heading > div {
+    min-width: 0;
+  }
+  .file-heading strong {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 14px;
+  }
+  .report-screen button {
+    min-width: 44px;
+    min-height: 44px;
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    color: var(--green);
+    font-weight: 630;
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+  }
+  .report-screen button svg {
+    width: 20px;
+    height: 20px;
+  }
+  .report-screen button:active {
+    background: var(--mint);
+    border-radius: 8px;
+  }
+  .report-stage,
+  .report-message {
+    min-height: 0;
+    position: relative;
+    overflow: hidden;
+    background: #183331;
+    color: #fff;
+    display: grid;
+    place-items: center;
+  }
+  .report-message {
+    padding: 10px;
+    gap: 12px;
+    align-content: center;
+    overflow: auto;
+  }
+  .report-message p {
+    color: white;
+    text-align: center;
+  }
+  .report-stage {
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .report-stage canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    pointer-events: none;
+  }
+  .file-controls {
+    flex-wrap: wrap;
+    justify-content: center;
+    padding: 4px 10px;
+  }
+  .file-pages {
+    font-size: 13px;
+    font-weight: 600;
+    gap: 6px;
+  }
+  .file-tools {
+    flex: 1 0 267px;
+    max-width: 345px;
+  }
+  .file-tools .link {
+    margin-left: 10px;
+  }
+}
+@media (max-width: 370px) {
+  .file-tools .link {
+    margin-left: 0;
+  }
+  .file-tools {
+    flex-basis: 253px;
+  }
+}
+@media (max-width: 770px) and (max-height: 450px) {
+  .file-heading {
+    padding-block: 0;
+  }
+  .file-controls {
+    padding-block: 0;
+  }
+}

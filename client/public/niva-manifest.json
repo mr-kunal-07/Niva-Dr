@@ -1,0 +1,31 @@
+{
+  "id": "/",
+  "name": "Niva Clinic",
+  "short_name": "Niva",
+  "description": "Manage appointments, visits and follow-ups.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#086859",
+  "background_color": "#f4fbf8",
+  "icons": [
+    {
+      "src": "/niva-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/niva-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/niva-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

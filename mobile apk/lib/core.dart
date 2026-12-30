@@ -1,0 +1,701 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
+
+typedef Json = Map<String, dynamic>;
+const green = Color(0xff086859),
+    ink = Color(0xff163732),
+    muted = Color(0xff58756e),
+    paper = Color(0xfff5f9f8),
+    line = Color(0xffd7e4df),
+    mint = Color(0xffe2f5ee);
+const corners = BorderRadius.all(Radius.circular(8));
+final messenger = GlobalKey<ScaffoldMessengerState>();
+final navigator = GlobalKey<NavigatorState>();
+final profileChanged = ValueNotifier<int>(0);
+Api api = Api();
+
+class ApiError implements Exception {
+  final String message;
+  final int status;
+  ApiError(this.message, [this.status = 0]);
+  @override
+  String toString() => message;
+}
+
+String parseOrigin(String input) {
+  final url = Uri.tryParse(input.trim());
+  if (url == null ||
+      !url.hasAuthority ||
+      url.host.isEmpty ||
+      url.userInfo.isNotEmpty ||
+      url.hasQuery ||
+      url.hasFragment ||
+      !['', '/'].contains(url.path) ||
+      url.port < 1 ||
+      url.port > 65535 ||
+      !(url.scheme == 'https' ||
+          (url.scheme == 'http' &&
+              ['localhost', '127.0.0.1'].contains(url.host)))) {
+    throw ApiError('Use an HTTPS clinic address or the local USB connection.');
+  }
+  return url.origin;
+}
+
+class Api {
+  String origin = 'http://127.0.0.1:8787', email = '';
+  Json profile = {};
+  String _cookie = '';
+  int _generation = 0;
+  void Function()? onExpired;
+  HttpClient _client = _newClient();
+  static HttpClient _newClient() => HttpClient()
+    ..connectionTimeout = const Duration(seconds: 8)
+    ..idleTimeout = const Duration(seconds: 18);
+  void reset() {
+    _generation++;
+    _client.close(force: true);
+    _client = _newClient();
+    profile = {};
+    email = '';
+    _cookie = '';
+    PaintingBinding.instance.imageCache.clear();
+    PaintingBinding.instance.imageCache.clearLiveImages();
+  }
+
+  Future<dynamic> get(String path) => _send('GET', path);
+  Future<dynamic> post(String path, [Object? data]) =>
+      _send('POST', path, body: data ?? {});
+  Future<dynamic> put(String path, Object data) =>
+      _send('PUT', path, body: data);
+  Future<dynamic> patch(String path, Object data) =>
+      _send('PATCH', path, body: data);
+  Future<dynamic> delete(String path) => _send('DELETE', path);
+  Future<Uint8List> bytes(String path) async =>
+      await _send('GET', path, binary: true) as Uint8List;
+  Future<String> transcribe(Uint8List pcm, String language) async {
+    final r = await _send(
+      'POST',
+      'transcribe?language=$language',
+      raw: pcm,
+      mime: 'application/octet-stream',
+    );
+    return r['text'] as String;
+  }
+
+  Future<Json> saveProfile(Map<String, String> text, Uint8List? png) async {
+    final boundary = 'NivaForm${DateTime.now().microsecondsSinceEpoch}';
+    final b = BytesBuilder();
+    void add(String s) => b.add(utf8.encode(s));
+    for (final e in text.entries) {
+      add(
+        '--$boundary\r\nContent-Disposition: form-data; name="${e.key}"\r\n\r\n${e.value}\r\n',
+      );
+    }
+    if (png != null) {
+      add(
+        '--$boundary\r\nContent-Disposition: form-data; name="logo"; filename="logo.png"\r\nContent-Type: image/png\r\n\r\n',
+      );
+      b.add(png);
+      add('\r\n');
+    }
+    add('--$boundary--\r\n');
+    return await _send(
+          'PUT',
+          'profile',
+          raw: b.takeBytes(),
+          mime: 'multipart/form-data; boundary=$boundary',
+        )
+        as Json;
+  }
+
+  Future<dynamic> _send(
+    String method,
+    String path, {
+    Object? body,
+    Uint8List? raw,
+    String? mime,
+    bool binary = false,
+  }) async {
+    final generation = _generation;
+    try {
+      final uri = Uri.parse('$origin/api/$path');
+      if (uri.origin != origin || !uri.path.startsWith('/api/'))
+        throw ApiError('Invalid clinic route.');
+      final req = await _client.openUrl(method, uri);
+      if (generation != _generation) {
+        req.abort();
+        throw ApiError('Session changed.');
+      }
+      req.followRedirects = false;
+      req.headers.set('X-Niva', '1');
+      if (_cookie.isNotEmpty)
+        req.headers.set(HttpHeaders.cookieHeader, _cookie);
+      if (raw != null || body != null) {
+        final data = raw ?? utf8.encode(jsonEncode(body));
+        req.headers.set(
+          HttpHeaders.contentTypeHeader,
+          mime ?? 'application/json',
+        );
+        req.contentLength = data.length;
+        req.add(data);
+      }
+      final response = await req.close().timeout(
+        Duration(seconds: path.startsWith('transcribe') ? 55 : 25),
+      );
+      final buffer = BytesBuilder(copy: false);
+      await for (final chunk in response.timeout(const Duration(seconds: 25))) {
+        if (buffer.length + chunk.length > 24 * 1024 * 1024)
+          throw ApiError('The response is too large to read safely.');
+        buffer.add(chunk);
+      }
+      if (generation != _generation) throw ApiError('Session changed.');
+      final status = response.statusCode;
+      if (status == 401 && path != 'login' && email.isNotEmpty) {
+        reset();
+        onExpired?.call();
+      }
+      if (status >= 300 && status < 400)
+        throw ApiError('Use the final HTTPS address for your clinic.', status);
+      if (status < 200 || status >= 300) {
+        String msg = 'Clinic request failed ($status).';
+        try {
+          msg = jsonDecode(utf8.decode(buffer.toBytes()))['error'] as String;
+        } catch (_) {}
+        throw ApiError(msg, status);
+      }
+      for (final cookie in response.cookies) {
+        if (cookie.name == 'niva_session')
+          _cookie = cookie.value.isEmpty ? '' : 'niva_session=${cookie.value}';
+      }
+      if (binary) return buffer.takeBytes();
+      if (buffer.isEmpty) return <String, dynamic>{};
+      return jsonDecode(utf8.decode(buffer.takeBytes()));
+    } on ApiError {
+      rethrow;
+    } on HandshakeException {
+      throw ApiError('The clinic certificate could not be verified.');
+    } on FormatException {
+      throw ApiError('This address did not return a valid clinic response.');
+    } on TimeoutException {
+      throw ApiError('Clinic timed out. Check the record before retrying.');
+    } on IOException {
+      throw ApiError(
+        'Cannot reach the clinic. Check the connection and server address.',
+      );
+    }
+  }
+}
+
+class NativeFile {
+  final String name, mime;
+  final Uint8List bytes;
+  const NativeFile({
+    required this.name,
+    required this.mime,
+    required this.bytes,
+  });
+}
+
+class Native {
+  static const _channel = MethodChannel('in.nivaclinic/bridge');
+  static Future<T> _call<T>(String method, [Json? args]) async {
+    try {
+      return await _channel.invokeMethod(method, args) as T;
+    } on PlatformException catch (e) {
+      throw ApiError(e.message ?? 'Action unavailable on this phone.');
+    }
+  }
+
+  static Future<String> address() => _call('address');
+  static Future<void> setAddress(String value) =>
+      _call('setAddress', {'value': value});
+  static Future<void> launch(String url) => _call('external', {'url': url});
+  static Future<List<NativeFile>> pick({
+    bool camera = false,
+    bool reports = false,
+  }) async {
+    final files = await _call<List>('pick', {
+      'camera': camera,
+      'reports': reports,
+    });
+    return files
+        .map(
+          (e) =>
+              NativeFile(name: e['name'], bytes: e['bytes'], mime: e['mime']),
+        )
+        .toList();
+  }
+
+  static Future<Uint8List> resize(
+    Uint8List bytes,
+    int maxSide, {
+    bool png = false,
+  }) => _call('resize', {'bytes': bytes, 'side': maxSide, 'png': png});
+  static Future<void> save(Uint8List bytes, String name, String mime) =>
+      _call('save', {'bytes': bytes, 'name': name, 'mime': mime});
+  static Future<int> pdfCount(Uint8List pdf) =>
+      _call('pdfCount', {'bytes': pdf});
+  static Future<Uint8List> pdfPage(Uint8List pdf, int index) =>
+      _call('pdfPage', {'bytes': pdf, 'index': index});
+  static Future<Uint8List> makePdf(
+    String title,
+    List<String> lines, {
+    Uint8List? logo,
+  }) => _call('makePdf', {'title': title, 'lines': lines, 'logo': logo});
+  static Future<void> printPdf(Uint8List pdf, String title) =>
+      _call('printPdf', {'bytes': pdf, 'title': title});
+  static Future<void> startRecording() => _call('start');
+  static Future<Uint8List> stopRecording() => _call('stop');
+  static Future<void> cancelRecording() => _call('cancel');
+  static Future<double> amplitude() => _call('amplitude');
+}
+
+List<Json> rows(dynamic items) => (items as List? ?? []).cast<Json>();
+String patientID(dynamic number) => 'NV-${number.toString().padLeft(4, "0")}';
+DateTime istNow() =>
+    DateTime.now().toUtc().add(const Duration(hours: 5, minutes: 30));
+String today([int offset = 0]) =>
+    istNow().add(Duration(days: offset)).toIso8601String().substring(0, 10);
+String date(dynamic iso, [bool withTime = false]) {
+  if (iso == null || iso == '') return '—';
+  final s = iso.toString();
+  var d = DateTime.tryParse(s);
+  if (d == null) return '—';
+  if (s.length > 10 && d.isUtc)
+    d = d.add(const Duration(hours: 5, minutes: 30));
+  return DateFormat(
+    withTime ? 'dd/MM/yyyy, h:mm a' : 'dd/MM/yyyy',
+    'en_US',
+  ).format(d);
+}
+
+int age(String dob) {
+  final d = DateTime.tryParse(dob);
+  if (d == null) return 0;
+  final n = istNow();
+  return n.year -
+      d.year -
+      ((n.month < d.month || n.month == d.month && n.day < d.day) ? 1 : 0);
+}
+
+String money(num amount) => NumberFormat.currency(
+  locale: 'en_IN',
+  symbol: '₹',
+  decimalDigits: amount % 1 == 0 ? 0 : 2,
+).format(amount);
+void toast(String message) {
+  messenger.currentState
+    ?..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(content: Text(message), duration: const Duration(seconds: 3)),
+    );
+}
+
+Future<void> external(String url) async {
+  try {
+    await Native.launch(url);
+  } catch (e) {
+    toast('$e');
+  }
+}
+
+Future<dynamic> go(BuildContext context, String path, {bool replace = false}) {
+  if (replace) return Navigator.of(context).pushReplacementNamed(path);
+  return Navigator.of(context).pushNamed(path);
+}
+
+Widget panel({required Widget child, EdgeInsetsGeometry? padding}) => Container(
+  width: double.infinity,
+  padding: padding ?? const EdgeInsets.all(12),
+  decoration: BoxDecoration(
+    color: Colors.white,
+    borderRadius: corners,
+    border: Border.all(color: line),
+  ),
+  child: child,
+);
+Widget fieldLabel(String label) => Text(
+  label,
+  style: const TextStyle(fontSize: 13, color: ink, fontWeight: FontWeight.w600),
+);
+Widget emptyState(
+  IconData icon,
+  String title,
+  String message, {
+  Widget? action,
+}) => Padding(
+  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 20),
+  child: Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Container(
+        padding: const EdgeInsets.all(11),
+        decoration: const BoxDecoration(color: mint, borderRadius: corners),
+        child: Icon(icon, color: green, size: 26),
+      ),
+      const SizedBox(height: 10),
+      Text(
+        title,
+        textAlign: TextAlign.center,
+        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+      ),
+      const SizedBox(height: 5),
+      Text(
+        message,
+        textAlign: TextAlign.center,
+        style: const TextStyle(color: muted),
+      ),
+      if (action != null)
+        Padding(padding: const EdgeInsets.only(top: 12), child: action),
+    ],
+  ),
+);
+Widget errorBox(String message) => message.isEmpty
+    ? const SizedBox.shrink()
+    : Container(
+        padding: const EdgeInsets.all(11),
+        decoration: const BoxDecoration(
+          color: Color(0xfffef1ef),
+          borderRadius: corners,
+        ),
+        child: Row(
+          children: [
+            const Icon(Icons.error_outline, color: Colors.red, size: 18),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                message,
+                style: const TextStyle(color: Color(0xff982f25)),
+              ),
+            ),
+          ],
+        ),
+      );
+Widget avatar(Json patient, {double size = 38}) => _Photo(
+  key: ValueKey(
+    '${patient['id']}${patient['updatedAt']}${patient['hasPhoto']}',
+  ),
+  p: patient,
+  size: size,
+);
+
+class _Photo extends StatefulWidget {
+  final Json p;
+  final double size;
+  const _Photo({super.key, required this.p, required this.size});
+  @override
+  State<_Photo> createState() => _PhotoState();
+}
+
+class _PhotoState extends State<_Photo> {
+  late final photo = widget.p['hasPhoto'] == true
+      ? api.bytes('patients/${widget.p['id']}/photo')
+      : null;
+  @override
+  Widget build(BuildContext context) {
+    final name = (widget.p['name'] ?? widget.p['patientName'] ?? '')
+        .toString()
+        .trim();
+    final initials = name
+        .split(RegExp(r'\s+'))
+        .take(2)
+        .map((w) => w.isEmpty ? '' : w.characters.first)
+        .join()
+        .toUpperCase();
+    final index = (widget.p['number'] ?? 0) as int;
+    final label = Center(
+      child: Text(
+        initials,
+        style: TextStyle(
+          color: const [
+            green,
+            Color(0xff4c4691),
+            Color(0xff2363a5),
+            Color(0xff915726),
+          ][index % 4],
+          fontSize: widget.size * .36,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+    return ClipRRect(
+      borderRadius: corners,
+      child: Container(
+        width: widget.size,
+        height: widget.size,
+        color: const [
+          mint,
+          Color(0xffedebff),
+          Color(0xffe2efff),
+          Color(0xffffefdc),
+        ][index % 4],
+        child: FutureBuilder<Uint8List>(
+          future: photo,
+          builder: (context, s) => s.hasData
+              ? Image.memory(
+                  s.data!,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, _, _) => label,
+                )
+              : label,
+        ),
+      ),
+    );
+  }
+}
+
+Future<T?> sheet<T>(BuildContext context, String title, Widget child) =>
+    showModalBottomSheet<T>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(8)),
+      ),
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(left: 16, right: 5),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        title,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 17,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Close',
+                      onPressed: () => Navigator.pop(ctx),
+                      icon: const Icon(Icons.close, size: 20),
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1),
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(16),
+                  child: SizedBox(width: double.infinity, child: child),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+Future<bool> confirm(
+  BuildContext context,
+  String title,
+  String message, {
+  String action = 'Confirm',
+  bool danger = false,
+}) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: SingleChildScrollView(child: Text(message)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: danger
+                ? FilledButton.styleFrom(
+                    backgroundColor: const Color(0xffb32c27),
+                  )
+                : null,
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(action),
+          ),
+        ],
+      ),
+    ) ??
+    false;
+Widget dateField(
+  String label,
+  String value,
+  ValueChanged<String> onChanged, {
+  String? min,
+  String? max,
+  bool clearable = false,
+}) => _DateField(label, value, onChanged, min, max, clearable);
+
+class _DateField extends StatefulWidget {
+  final String label, value;
+  final String? min, max;
+  final bool clearable;
+  final ValueChanged<String> changed;
+  const _DateField(
+    this.label,
+    this.value,
+    this.changed,
+    this.min,
+    this.max,
+    this.clearable,
+  );
+  @override
+  State<_DateField> createState() => _DateFieldState();
+}
+
+class _DateFieldState extends State<_DateField> {
+  String display(String s) => s.isEmpty ? '' : date(s);
+  late final ctrl = TextEditingController(text: display(widget.value));
+  String? error;
+  String? last;
+  @override
+  void didUpdateWidget(_DateField old) {
+    super.didUpdateWidget(old);
+    if (widget.value != old.value && widget.value != last) {
+      final value = widget.value;
+      error = null;
+      last = value;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && widget.value == value && last == value) {
+          ctrl.text = display(value);
+        }
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    ctrl.dispose();
+    super.dispose();
+  }
+
+  void pick(String iso) {
+    setState(() {
+      last = iso;
+      ctrl.text = display(iso);
+      error = null;
+    });
+    widget.changed(iso);
+  }
+
+  void input(String s) {
+    String iso = '';
+    if (s.length == 10) {
+      try {
+        iso = DateFormat(
+          'dd/MM/yyyy',
+        ).parseStrict(s).toIso8601String().substring(0, 10);
+      } catch (_) {}
+    }
+    final outside =
+        iso.isNotEmpty &&
+        (widget.min != null && iso.compareTo(widget.min!) < 0 ||
+            widget.max != null && iso.compareTo(widget.max!) > 0);
+    setState(() {
+      error = outside
+          ? 'Out of range'
+          : s.isNotEmpty && iso.isEmpty && s.length >= 10
+          ? 'Invalid date'
+          : null;
+      last = outside ? '' : iso;
+    });
+    widget.changed(last!);
+  }
+
+  Future<void> calendar() async {
+    final min = DateTime.tryParse(widget.min ?? '') ?? DateTime(1900);
+    final max = DateTime.tryParse(widget.max ?? '') ?? DateTime(2100, 12, 31);
+    if (min.isAfter(max)) {
+      toast('Check the date range.');
+      return;
+    }
+    final initial = DateTime.tryParse(widget.value) ?? DateTime.parse(today());
+    final day = await showDatePicker(
+      context: context,
+      firstDate: min,
+      lastDate: max,
+      initialDate: initial.isBefore(min)
+          ? min
+          : initial.isAfter(max)
+          ? max
+          : initial,
+    );
+    if (mounted && day != null) pick(DateFormat('yyyy-MM-dd').format(day));
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      if (widget.label.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 5),
+          child: fieldLabel(widget.label),
+        ),
+      TextFormField(
+        controller: ctrl,
+        keyboardType: TextInputType.number,
+        onChanged: input,
+        validator: (_) =>
+            error ??
+            (ctrl.text.isNotEmpty && ctrl.text.length != 10
+                ? 'DD/MM/YYYY'
+                : null),
+        inputFormatters: [
+          FilteringTextInputFormatter.digitsOnly,
+          LengthLimitingTextInputFormatter(8),
+          TextInputFormatter.withFunction((old, v) {
+            final s = v.text;
+            final d = [
+              if (s.isNotEmpty) s.substring(0, s.length.clamp(0, 2)),
+              if (s.length > 2) s.substring(2, s.length.clamp(2, 4)),
+              if (s.length > 4) s.substring(4),
+            ].join('/');
+            return TextEditingValue(
+              text: d,
+              selection: TextSelection.collapsed(offset: d.length),
+            );
+          }),
+        ],
+        style: const TextStyle(fontSize: 14),
+        decoration: InputDecoration(
+          hintText: 'DD/MM/YYYY',
+          hintStyle: const TextStyle(fontSize: 13, color: muted),
+          errorText: error,
+          contentPadding: const EdgeInsets.symmetric(
+            vertical: 12,
+            horizontal: 8,
+          ),
+          suffixIconConstraints: const BoxConstraints(
+            minWidth: 32,
+            maxHeight: 43,
+          ),
+          suffixIcon: InkWell(
+            onTap: calendar,
+            onLongPress: widget.clearable ? () => pick('') : null,
+            child: const Padding(
+              padding: EdgeInsets.symmetric(vertical: 11, horizontal: 6),
+              child: Icon(
+                Icons.calendar_today_outlined,
+                size: 17,
+                color: muted,
+              ),
+            ),
+          ),
+        ),
+      ),
+    ],
+  );
+}

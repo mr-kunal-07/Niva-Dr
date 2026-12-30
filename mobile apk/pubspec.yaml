@@ -1,0 +1,31 @@
+name: niva_clinic
+description: Native Niva Clinic companion for Android
+version: 1.0.0+1
+publish_to: none
+environment:
+  sdk: '>=3.10.0 <4.0.0'
+dependencies:
+  flutter:
+    sdk: flutter
+  intl: 0.20.3
+  image: 4.3.0
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/niva.png
+    - assets/morning.png
+    - assets/Inter-LICENSE.txt
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: assets/Inter-400.ttf
+          weight: 400
+        - asset: assets/Inter-500.ttf
+          weight: 500
+        - asset: assets/Inter-600.ttf
+          weight: 600
+        - asset: assets/Inter-700.ttf
+          weight: 700

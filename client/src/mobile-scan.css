@@ -1,0 +1,169 @@
+/* These controls are mounted only on phones. Keep an active scan usable if
+   the phone rotates across the desktop breakpoint during review. */
+.scan-review {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px max(12px, env(safe-area-inset-bottom));
+  height: min(68dvh, 720px);
+}
+.scan-review strong {
+  overflow-wrap: anywhere;
+}
+.scan-review small {
+  text-align: center;
+}
+.scan-viewport {
+  display: flex;
+  contain: size;
+  flex: 1;
+  min-height: 150px;
+  min-width: 0;
+  background: #142a25;
+  border-radius: 8px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 6px;
+}
+.scan-viewport.cropping {
+  padding: 24px;
+  overflow: hidden;
+}
+.scan-frame {
+  position: relative;
+  margin: auto;
+  flex: none;
+}
+.scan-frame img,
+.scan-frame canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.scan-corners {
+  position: absolute;
+  inset: 0;
+}
+.scan-boundary {
+  position: absolute;
+  border: 2px solid #98ffde;
+  box-shadow: 0 0 0 200vh #08161597;
+  background-image:
+    linear-gradient(to right, #fff8 1px, transparent 1px),
+    linear-gradient(to bottom, #fff8 1px, transparent 1px);
+  background-size: 33.33% 33.33%;
+}
+.scan-corners .scan-handle {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  height: 44px;
+  width: 44px;
+  touch-action: none;
+  cursor: grab;
+}
+.scan-handle::after {
+  content: "";
+  display: block;
+  margin: auto;
+  height: 16px;
+  width: 16px;
+  border-radius: 8px;
+  background: white;
+  border: 3px solid var(--green);
+  box-shadow: 0 2px 6px #0004;
+}
+.scan-tools,
+.scan-actions {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+.scan-actions {
+  grid-template-columns: 1fr 1.2fr;
+}
+.scan-actions button {
+  min-height: 44px;
+}
+.scan-tools button {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  padding: 8px 0;
+  font-size: 12px;
+  color: var(--green);
+  font-weight: 600;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.scan-tools svg {
+  width: 20px;
+  height: 20px;
+}
+.scan-tools [aria-pressed="true"] {
+  background: var(--mint);
+  border-color: var(--green);
+}
+.scan-zoom {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  gap: 4px;
+}
+.scan-zoom button {
+  min-height: 44px;
+  min-width: 44px;
+}
+.scan-zoom .link {
+  min-width: 52px;
+}
+.scan-zoom input[type="range"] {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  border: none;
+  accent-color: var(--green);
+  padding: 0;
+  min-height: 44px;
+}
+@media screen and (max-width: 770px) {
+  dialog[open]:has(> .scan-review),
+  dialog[open]:has(> .report-camera) {
+    position: fixed;
+    inset: var(--phone-top, 0px) 0 auto;
+    margin: 0;
+    width: 100%;
+    max-width: 100%;
+    height: var(--phone-height, 100dvh);
+    max-height: none;
+    padding: env(safe-area-inset-top) 0 0;
+    border-radius: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  dialog[open] .scan-review,
+  dialog[open] .stack.report-camera {
+    height: auto;
+    flex: 1;
+  }
+  dialog[open] .report-camera video {
+    flex: 1;
+    min-height: 120px;
+    height: 0;
+    max-height: none;
+  }
+  dialog[open] .report-camera .actions {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .visit-form .reports .report-entry {
+    grid-template-columns: 48px minmax(0, 1fr) auto auto;
+  }
+  .visit-form .report-entry .scan-thumb img {
+    width: 48px;
+    height: 58px;
+    display: block;
+  }
+  .visit-form .reports .scan-capacity {
+    display: block;
+    color: var(--green);
+  }
+}
