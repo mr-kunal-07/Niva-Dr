@@ -17,6 +17,8 @@ const corners = BorderRadius.all(Radius.circular(8));
 final messenger = GlobalKey<ScaffoldMessengerState>();
 final navigator = GlobalKey<NavigatorState>();
 final profileChanged = ValueNotifier<int>(0);
+const usbOrigin = 'http://127.0.0.1:8787';
+const clinicStartupTimeout = Duration(seconds: 90);
 Api api = Api();
 
 class ApiError implements Exception {
@@ -47,7 +49,31 @@ String parseOrigin(String input) {
 }
 
 class Api {
-  String origin = 'http://127.0.0.1:8787', email = '';
+  Api({String clinicUrl = const String.fromEnvironment('NIVA_CLINIC_URL')})
+    : clinicOrigin = _bundledOrigin(clinicUrl);
+
+  static String? _bundledOrigin(String value) {
+    if (value.isEmpty) return null;
+    try {
+      final url = parseOrigin(value);
+      return url.startsWith('https://') ? url : null;
+    } on ApiError {
+      return null;
+    }
+  }
+
+  final String? clinicOrigin;
+  late String origin = clinicOrigin ?? usbOrigin;
+  String email = '';
+
+  void restoreAddress(String stored) {
+    try {
+      origin = parseOrigin(stored);
+    } on ApiError {
+      origin = clinicOrigin ?? usbOrigin;
+    }
+  }
+
   Json profile = {};
   String _cookie = '';
   int _generation = 0;
@@ -144,8 +170,17 @@ class Api {
         req.contentLength = data.length;
         req.add(data);
       }
+      // A suspended hosted server may take a while to answer the first read.
+      // Keep normal timeouts for writes and never automatically replay them.
+      final starting =
+          method == 'GET' &&
+          path == 'session' &&
+          email.isEmpty &&
+          uri.scheme == 'https';
       final response = await req.close().timeout(
-        Duration(seconds: path.startsWith('transcribe') ? 55 : 25),
+        starting
+            ? clinicStartupTimeout
+            : Duration(seconds: path.startsWith('transcribe') ? 55 : 25),
       );
       final buffer = BytesBuilder(copy: false);
       await for (final chunk in response.timeout(const Duration(seconds: 25))) {

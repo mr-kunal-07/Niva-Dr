@@ -22,6 +22,16 @@ From the repository root on Windows, run the following to build a signed release
 
 The script creates `mobile apk/Niva-Clinic.apk`. The signed-in portal serves that file through **Profile → Install APK**. Use **Connection** on the Android sign-in screen to choose USB or your clinic’s HTTPS address.
 
+## Combined web service on Render
+
+Create one Docker web service from the repository root on branch `main`. Keep Root Directory blank, Dockerfile Path `./Dockerfile`, Health Check Path `/healthz`. The Go process serves React and the API together on Render's assigned port. Use the generated HTTPS hostname. Leave `PUBLIC_ORIGIN` unset. Only a database with an existing owner can be connected publicly.
+
+Set `DATABASE_URL` as a private environment variable. Use the limited application role, URL-encoded password, Supabase session pooler on port 5432 and `?sslmode=verify-full&sslrootcert=/opt/niva/supabase.crt`. Never commit this URL. The image verifies checksums for the CA, whisper.cpp and its small quantized multilingual and speech detection models. Audio is processed inside the service. Confirm dictation before saving.
+
+For Android, use the service HTTPS address with the build script's `-ClinicUrl` option. Existing installations can select **Connection** on the login screen. Keep the signing key private and reuse it for app updates.
+
+The free service is for testing. It sleeps when idle. Startup can take a minute and background reminder delivery cannot be guaranteed. Keep outgoing messages off on the hosted service unless a single reliable scheduler has been configured. Review privacy, access, audit and backup requirements before using real patient data.
+
 ## Start on the configured Windows PC
 
 1. If the server is already running, open [the portal](http://127.0.0.1:8787). Otherwise double-click **Start Clinic.cmd**, keep its window open, then open the link.

@@ -1,14 +1,23 @@
-import 'dart:typed_data';
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:niva_clinic/core.dart';
 import 'package:niva_clinic/main.dart';
 
 class TestAccount extends Api {
+  TestAccount({super.clinicUrl});
+  Completer<Json>? pendingSession;
+  Completer<void>? pendingLogin;
+  int sessionRequests = 0;
   bool setup = false, online = true, expired = false;
   final List<String> requests = [];
   @override
   Future<dynamic> get(String path) async {
+    if (path == 'session') {
+      sessionRequests++;
+      if (pendingSession != null) return pendingSession!.future;
+    }
     if (!online) throw ApiError('Clinic unavailable');
     if (path == 'session')
       return <String, dynamic>{
@@ -46,6 +55,7 @@ class TestAccount extends Api {
   Future<dynamic> post(String path, [Object? data]) async {
     requests.add(path);
     if (path == 'logout') return {'ok': true};
+    if (pendingLogin != null) await pendingLogin!.future;
     if ((data as Json)['password'] != 'synthetic only')
       throw ApiError('Incorrect password', 401);
     setup = false;
@@ -65,13 +75,13 @@ void main() {
   setUp(() {
     api = service = TestAccount();
   });
-  Future<void> mount(WidgetTester t) async {
+  Future<void> mount(WidgetTester t, {bool waiting = false}) async {
     t.view.devicePixelRatio = 1;
     t.view.physicalSize = const Size(320, 650);
     addTearDown(t.view.resetDevicePixelRatio);
     addTearDown(t.view.resetPhysicalSize);
     await t.pumpWidget(const NivaApp());
-    await t.pumpAndSettle();
+    if (!waiting) await t.pumpAndSettle();
   }
 
   Future<void> login(WidgetTester t, String password) async {
@@ -105,6 +115,113 @@ void main() {
     expect(date('2026-02-28'), '28/02/2026');
     expect(money(123456.50), '₹1,23,456.50');
   });
+  test(
+    'Fresh installs use the built-in server. Explicit saved choices win.',
+    () {
+      const bundled = String.fromEnvironment('NIVA_CLINIC_URL');
+      expect(Api().origin, bundled.isEmpty ? usbOrigin : parseOrigin(bundled));
+      final cloud = Api(clinicUrl: 'https://clinic.example.test:443/');
+      cloud.restoreAddress('');
+      expect(cloud.origin, 'https://clinic.example.test');
+      cloud.restoreAddress('https://other.example.test:9443');
+      expect(cloud.origin, 'https://other.example.test:9443');
+      cloud.restoreAddress(usbOrigin);
+      expect(cloud.origin, usbOrigin);
+      expect(cloud.clinicOrigin, 'https://clinic.example.test');
+      expect(Api(clinicUrl: '').origin, usbOrigin);
+      expect(Api(clinicUrl: 'http://remote.example.test').origin, usbOrigin);
+      expect(
+        Api(clinicUrl: 'https://clinic.example.test/secret').origin,
+        usbOrigin,
+      );
+    },
+  );
+  testWidgets('Cold start waits for the session and only sends one login', (
+    t,
+  ) async {
+    api = service = TestAccount(clinicUrl: 'https://clinic.example.test');
+    service.pendingSession = Completer<Json>();
+    await mount(t, waiting: true);
+    await t.pump(const Duration(seconds: 60));
+    expect(find.textContaining('90 seconds'), findsOneWidget);
+    expect(t.widget<FilledButton>(find.byType(FilledButton)).onPressed, isNull);
+    await t.enterText(find.byType(TextField).first, 'doctor@example.test');
+    await t.enterText(find.byType(TextField).last, 'synthetic only');
+    await t.testTextInput.receiveAction(TextInputAction.done);
+    expect(service.requests, isEmpty);
+    expect(service.sessionRequests, 1);
+    service.pendingSession!.complete({'setup': false});
+    await t.pumpAndSettle();
+    service.pendingLogin = Completer<void>();
+    final submit = t.widget<FilledButton>(find.byType(FilledButton)).onPressed!;
+    submit();
+    submit();
+    expect(service.requests, ['login']);
+    service.pendingLogin!.complete();
+    await t.pumpAndSettle();
+    expect(find.text('Test clinic'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+  testWidgets(
+    'Session timeout offers a safe retry without sending a password',
+    (t) async {
+      api = service = TestAccount(clinicUrl: 'https://clinic.example.test');
+      service.pendingSession = Completer<Json>();
+      await mount(t, waiting: true);
+      await t.pump(const Duration(seconds: 91));
+      await t.pumpAndSettle();
+      expect(find.textContaining('did not respond'), findsOneWidget);
+      service.pendingSession = null;
+      await t.ensureVisible(find.text('Retry connection'));
+      await t.tap(find.text('Retry connection'));
+      await t.pumpAndSettle();
+      expect(service.sessionRequests, 2);
+      expect(service.requests, isEmpty);
+      expect(find.text('Retry connection'), findsNothing);
+    },
+  );
+  testWidgets(
+    'USB stays reachable while waking, and the clinic shortcut restores HTTPS',
+    (t) async {
+      const cloud = 'https://clinic.example.test';
+      api = service = TestAccount(clinicUrl: cloud);
+      final oldProbe = service.pendingSession = Completer<Json>();
+      const channel = MethodChannel('in.nivaclinic/bridge');
+      final bridge =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final addresses = <String>[];
+      bridge.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, 'setAddress');
+        addresses.add(call.arguments['value']);
+        return null;
+      });
+      addTearDown(() => bridge.setMockMethodCallHandler(channel, null));
+      await mount(t, waiting: true);
+      Future<void> tap(String label) async {
+        final target = find.text(label);
+        await t.ensureVisible(target);
+        await t.tap(target);
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 400));
+      }
+
+      await tap('Set up clinic connection');
+      await tap('Use USB');
+      service.pendingSession = null;
+      await tap('Save connection');
+      oldProbe.complete({'setup': true});
+      await t.pumpAndSettle();
+      expect(api.origin, usbOrigin);
+      expect(find.text('Create your account'), findsNothing);
+      await tap('Secure doctor sign-in · Connection');
+      await tap('Use clinic server');
+      await tap('Save connection');
+      await t.pumpAndSettle();
+      expect(addresses, [usbOrigin, cloud]);
+      expect(api.origin, cloud);
+      expect(service.requests, isEmpty);
+    },
+  );
   testWidgets('Disconnected server, forbidden insecure address, recovery', (
     t,
   ) async {

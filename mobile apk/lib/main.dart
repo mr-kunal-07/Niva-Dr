@@ -11,12 +11,7 @@ import 'core.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final stored = await Native.address();
-  if (stored.isNotEmpty) {
-    try {
-      api.origin = parseOrigin(stored);
-    } on ApiError {}
-  }
+  api.restoreAddress(await Native.address());
   runApp(const NivaApp());
 }
 

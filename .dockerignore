@@ -1,0 +1,16 @@
+**
+!Dockerfile
+!client/
+!client/package.json
+!client/package-lock.json
+!client/tsconfig.json
+!client/vite.config.ts
+!client/index.html
+!client/public/
+!client/public/**
+!client/src/
+!client/src/**
+!server/
+!server/*.go
+!server/go.mod
+!server/go.sum

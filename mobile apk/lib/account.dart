@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -68,7 +69,7 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginState extends State<LoginScreen> {
   final email = TextEditingController(), pw = TextEditingController();
-  bool setup = false, busy = false, online = false;
+  bool setup = false, busy = false, online = false, probing = false;
   String error = '';
   int request = 0;
   @override
@@ -85,30 +86,45 @@ class _LoginState extends State<LoginScreen> {
   }
 
   Future<void> probe() async {
+    if (probing || busy) return;
     final id = ++request;
     setState(() {
       error = '';
       online = false;
       setup = false;
+      probing = true;
     });
     try {
-      final s = await api.get('session');
-      if (s is! Json) throw ApiError('Check the portal address.');
+      final s = await api.get('session').timeout(clinicStartupTimeout);
+      if (s is! Json || (s['setup'] is! bool && s['user'] is! Json)) {
+        throw ApiError('Check the clinic server address.');
+      }
       if (!mounted || id != request) return;
       setState(() {
         setup = s['setup'] == true;
         online = true;
       });
+    } on TimeoutException {
+      if (!mounted || id != request) return;
+      api.reset();
+      error =
+          'The clinic server did not respond. Check your connection and retry.';
     } catch (e) {
-      if (mounted && id == request) setState(() => error = '$e');
+      if (!mounted || id != request) return;
+      error = e is ApiError && const {502, 503, 504}.contains(e.status)
+          ? 'The clinic server may still be starting. Try again shortly.'
+          : '$e';
+    } finally {
+      if (mounted && id == request) setState(() => probing = false);
     }
   }
 
   Future<void> login() async {
-    if (busy) return;
+    if (busy || probing) return;
     if (!online) {
+      final attempt = request + 1;
       await probe();
-      if (!online || !mounted) return;
+      if (!mounted || attempt != request || !online || probing || busy) return;
     }
     final address = email.text.trim();
     if (!address.contains('@') ||
@@ -157,11 +173,26 @@ class _LoginState extends State<LoginScreen> {
       const ConnectionEditor(),
     );
     if (url == null || !mounted) return;
-    await Native.setAddress(url);
-    if (!mounted) return;
-    api.reset();
-    api.origin = url;
-    pw.clear();
+    // Invalidate the old probe immediately, even if it completes during save.
+    ++request;
+    setState(() {
+      busy = true;
+      probing = false;
+      online = false;
+      error = '';
+    });
+    try {
+      await Native.setAddress(url);
+      if (!mounted) return;
+      api.reset();
+      api.origin = url;
+      pw.clear();
+    } catch (e) {
+      if (mounted) setState(() => error = 'Could not save the connection. $e');
+      return;
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
     await probe();
   }
 
@@ -190,7 +221,9 @@ class _LoginState extends State<LoginScreen> {
                               borderRadius: corners,
                               child: Image.asset(
                                 'assets/morning.png',
-                                height: (size.maxHeight * .20).clamp(110, 166),
+                                height: !online && error.isNotEmpty
+                                    ? 72
+                                    : (size.maxHeight * .20).clamp(110, 166),
                                 width: double.infinity,
                                 fit: BoxFit.cover,
                               ),
@@ -275,15 +308,37 @@ class _LoginState extends State<LoginScreen> {
                                   padding: const EdgeInsets.only(top: 10),
                                   child: errorBox(error),
                                 ),
+                              if (!online && !busy && error.isNotEmpty)
+                                TextButton.icon(
+                                  onPressed: probe,
+                                  icon: const Icon(Icons.refresh, size: 17),
+                                  label: const Text('Retry connection'),
+                                ),
+                              if (probing && api.origin.startsWith('https://'))
+                                const Padding(
+                                  padding: EdgeInsets.only(top: 10),
+                                  child: Text(
+                                    'The clinic server may take up to 90 seconds to start.',
+                                    style: _hint,
+                                  ),
+                                ),
                               const SizedBox(height: 15),
                               FilledButton(
-                                onPressed: busy ? null : login,
+                                onPressed: busy || probing ? null : login,
                                 child: Row(
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
-                                    Text(setup ? 'Create account' : 'Sign in'),
+                                    Flexible(
+                                      child: Text(
+                                        probing
+                                            ? 'Connecting…'
+                                            : setup
+                                            ? 'Create account'
+                                            : 'Sign in',
+                                      ),
+                                    ),
                                     const SizedBox(width: 10),
-                                    if (busy)
+                                    if (busy || probing)
                                       const SizedBox.square(
                                         dimension: 18,
                                         child: CircularProgressIndicator(
@@ -344,6 +399,14 @@ class ConnectionEditor extends StatefulWidget {
 class _ConnectionState extends State<ConnectionEditor> {
   final server = TextEditingController(text: api.origin);
   String error = '';
+  void select(String address) {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      server.text = address;
+      error = '';
+    });
+  }
+
   @override
   void dispose() {
     server.dispose();
@@ -375,8 +438,13 @@ class _ConnectionState extends State<ConnectionEditor> {
         spacing: 6,
         runSpacing: 6,
         children: [
+          if (api.clinicOrigin != null)
+            TextButton(
+              onPressed: () => select(api.clinicOrigin!),
+              child: const Text('Use clinic server'),
+            ),
           TextButton(
-            onPressed: () => server.text = 'http://127.0.0.1:8787',
+            onPressed: () => select(usbOrigin),
             child: const Text('Use USB'),
           ),
           FilledButton(

@@ -10,11 +10,11 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -25,6 +25,7 @@ const displayDateLayout = "02/01/2006"
 type app struct {
 	db         *pgxpool.Pool
 	publicHost string
+	render     bool
 	limits     loginLimits
 }
 
@@ -119,6 +120,24 @@ func (a *app) handler(dir string) http.Handler {
 			problem(w, 403, "This portal is restricted to its configured host.")
 			return
 		}
+		if a.render {
+			// Render probes the process over HTTP, independent of its TLS edge.
+			// No session, static file, or database access is allowed on this path.
+			if r.URL.Path == "/healthz" {
+				if r.Method != http.MethodGet && r.Method != http.MethodHead {
+					w.Header().Set("Allow", "GET, HEAD")
+					w.WriteHeader(http.StatusMethodNotAllowed)
+					return
+				}
+				w.WriteHeader(http.StatusOK)
+				return
+			}
+			if !renderHTTPS(r, a.publicHost) {
+				problem(w, 403, "Use the clinic's HTTPS address.")
+				return
+			}
+			w.Header().Set("Strict-Transport-Security", "max-age=31536000")
+		}
 		if r.Method != "GET" && r.Method != "HEAD" && r.Header.Get("X-Niva") != "1" {
 			problem(w, 403, "Use the clinic portal.")
 			return
@@ -134,18 +153,16 @@ func (a *app) handler(dir string) http.Handler {
 }
 
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	cfg, err := pgxpool.ParseConfig(os.Getenv("DATABASE_URL"))
+	mode, err := serverMode(os.Getenv)
 	if err != nil {
-		log.Fatal("Invalid database configuration")
+		log.Fatal(err)
 	}
-	c := cfg.ConnConfig
-	if c.Host != "127.0.0.1" && c.Host != "localhost" && (c.TLSConfig == nil || c.TLSConfig.InsecureSkipVerify || len(c.Fallbacks) > 0) {
-		log.Fatal("Remote databases require sslmode=verify-full and the Supabase root certificate")
+	cfg, err := databaseConfig(os.Getenv("DATABASE_URL"), mode.render)
+	if err != nil {
+		log.Fatal(err)
 	}
-	cfg.MaxConns = 6
-	c.ConnectTimeout = 10 * time.Second
 	db, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		log.Fatal("Cannot initialize database pool")
@@ -155,18 +172,10 @@ func main() {
 	if err = db.QueryRow(ctx, "SELECT EXISTS(SELECT FROM niva.owners)").Scan(&ready); err != nil {
 		log.Fatal("Cannot read niva.owners. Check database access, certificate and schema.")
 	}
-	a := &app{db: db}
-	if origin := os.Getenv("PUBLIC_ORIGIN"); origin != "" {
-		u, err := url.Parse(origin)
-		if err != nil || u.Scheme != "https" || u.Host == "" || u.Path != "" || !ready {
-			log.Fatal("Finish local account setup before enabling an HTTPS origin (no trailing slash).")
-		}
-		a.publicHost = u.Host
+	if err := mode.checkOwner(ready); err != nil {
+		log.Fatal(err)
 	}
-	port := os.Getenv("PORT")
-	if port == "" {
-		port = "8787"
-	}
+	a := &app{db: db, publicHost: mode.publicHost, render: mode.render}
 	dir := os.Getenv("WEB_DIST")
 	if dir == "" {
 		dir = "../client/dist"
@@ -174,16 +183,32 @@ func main() {
 	if _, err = os.Stat(filepath.Join(dir, "index.html")); err != nil {
 		log.Fatal("Build the React app before starting the server.")
 	}
-	srv := &http.Server{Addr: "127.0.0.1:" + port, Handler: a.handler(dir), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 65 * time.Second, IdleTimeout: 60 * time.Second}
+	srv := &http.Server{Addr: mode.addr, Handler: a.handler(dir), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 65 * time.Second, IdleTimeout: 60 * time.Second}
 	go a.runReminders(ctx)
-	go func() {
-		<-ctx.Done()
-		timeout, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		srv.Shutdown(timeout)
-	}()
-	log.Printf("Niva ready at http://127.0.0.1:%s", port)
-	if err = srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+	log.Printf("Niva listening on %s", mode.addr)
+	if err = serveUntilStopped(ctx, srv); err != nil {
 		log.Fatal(err)
+	}
+}
+
+// ListenAndServe returns as soon as Shutdown closes the listener. Wait for
+// Shutdown to drain existing requests before the deferred db.Close runs.
+func serveUntilStopped(ctx context.Context, srv *http.Server) error {
+	done := make(chan error, 1)
+	go func() { done <- srv.ListenAndServe() }()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		timeout, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		if err := srv.Shutdown(timeout); err != nil {
+			_ = srv.Close()
+			return err
+		}
+		if err := <-done; !errors.Is(err, http.ErrServerClosed) {
+			return err
+		}
+		return nil
 	}
 }

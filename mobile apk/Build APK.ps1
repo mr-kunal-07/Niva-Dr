@@ -1,7 +1,28 @@
 # Windows release builds. Keep signing material outside the project.
 [CmdletBinding()]
-param([switch]$Offline)
+param(
+    [switch]$Offline,
+    [ValidateNotNullOrEmpty()][string]$ClinicUrl
+)
 $ErrorActionPreference = 'Stop'
+
+# This value is embedded in the APK. Accept only a public HTTPS origin.
+function Get-ClinicDartDefine([string]$Address) {
+    $uri = $null
+    $Address = $Address.Trim()
+    if ($Address -notmatch '^https://(?:[a-z0-9.-]+|\[[a-f0-9:]+\])(?::[0-9]{1,5})?/?$' -or
+        ![Uri]::TryCreate($Address, [UriKind]::Absolute, [ref]$uri) -or
+        $uri.HostNameType -eq [UriHostNameType]::Basic -or $uri.Port -lt 1) {
+        throw 'ClinicUrl must be an HTTPS origin without credentials, path, query or fragment.'
+    }
+    $value = 'NIVA_CLINIC_URL=' + $uri.GetLeftPart([UriPartial]::Authority)
+    return [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($value))
+}
+
+$gradleArgs = @(':app:assembleRelease', '--console=plain', '--max-workers=4')
+if ($PSBoundParameters.ContainsKey('ClinicUrl')) {
+    $gradleArgs += '-Pdart-defines=' + (Get-ClinicDartDefine $ClinicUrl)
+}
 $previous = @{}
 foreach ($key in 'NIVA_KEYSTORE','NIVA_KEY_PASSWORD','JAVA_TOOL_OPTIONS','JAVA_HOME','ANDROID_HOME','PATH') {
     $previous[$key] = [Environment]::GetEnvironmentVariable($key,'Process')
@@ -13,8 +34,8 @@ try {
     if (!$env:JAVA_HOME) { throw 'Set JAVA_HOME to your JDK 21 installation.' }
     if (!$env:ANDROID_HOME) { $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk" }
     $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
-    $tools = Get-ChildItem "$env:ANDROID_HOME\build-tools" -Directory |
-        Where-Object { $_.Name -match '^\d+\.\d+\.\d+$' -and (Test-Path "$($_.FullName)\apksigner.bat") } |
+    $tools = Get-ChildItem -LiteralPath "$env:ANDROID_HOME\build-tools" -Directory |
+        Where-Object { $_.Name -match '^\d+\.\d+\.\d+$' -and (Test-Path -LiteralPath "$($_.FullName)\apksigner.bat") } |
         Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
     if (!$tools) { throw 'Install Android SDK build tools.' }
     $socket = Join-Path $PSScriptRoot 'build\java\nio\socketfiles\gradle\channels\windows\local\communication\temporary\socket-directory-for-windows-builds'
@@ -56,12 +77,12 @@ try {
     if ($Offline) { $pubArgs += '--offline' }
     & $flutter @pubArgs
     if ($LASTEXITCODE) { throw 'Flutter dependencies unavailable.' }
-    Push-Location -LiteralPath android
+    Push-Location -LiteralPath (Join-Path $PSScriptRoot 'android')
     try {
-        & .\gradlew.bat :app:assembleRelease --console=plain --max-workers=4
+        & '.\gradlew.bat' @gradleArgs
         if ($LASTEXITCODE) { throw 'Android release build failed.' }
     } finally { Pop-Location }
-    $apk = 'build\app\outputs\apk\release\app-release.apk'
+    $apk = Join-Path $PSScriptRoot 'build\app\outputs\apk\release\app-release.apk'
     & "$($tools.FullName)\apksigner.bat" verify --verbose $apk
     if ($LASTEXITCODE) { throw 'Signature verification failed.' }
     Copy-Item -LiteralPath $apk -Destination 'Niva-Clinic.apk' -Force
