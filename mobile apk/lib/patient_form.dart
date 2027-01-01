@@ -254,7 +254,7 @@ class _PatientFormState extends State<PatientFormScreen> {
       },
       onChanged: (v) => fields[key] = v,
     ),
-  ], gap: 5);
+  ], gap: 4);
 
   Widget _mobile() => patientColumn([
     fieldLabel('Mobile number *'),
@@ -288,7 +288,7 @@ class _PatientFormState extends State<PatientFormScreen> {
                 child: const Text(
                   '+91',
                   style: TextStyle(
-                    color: green,
+                    color: accent,
                     fontSize: 14,
                     fontWeight: FontWeight.w600,
                   ),
@@ -300,7 +300,7 @@ class _PatientFormState extends State<PatientFormScreen> {
           ? null
           : 'Enter 10 digits or include the international code.',
     ),
-  ], gap: 5);
+  ], gap: 4);
 
   Widget _select(String key, String label, List<String> options) =>
       patientChoice(
@@ -318,21 +318,21 @@ class _PatientFormState extends State<PatientFormScreen> {
         ClipRRect(
           borderRadius: BorderRadius.circular(8),
           child: SizedBox.square(
-            dimension: 74,
+            dimension: 64,
             child: photo != null
                 ? Image.memory(photo!, fit: BoxFit.cover)
                 : has
-                ? avatar(widget.patient!, size: 74)
+                ? avatar(widget.patient!, size: 64)
                 : Container(
                     decoration: BoxDecoration(
-                      color: paper,
-                      borderRadius: BorderRadius.circular(8),
+                      color: accentTint,
+                      borderRadius: corners,
                       border: Border.all(color: line),
                     ),
                     child: const Icon(
                       Icons.person_outline,
                       size: 34,
-                      color: green,
+                      color: accent,
                     ),
                   ),
           ),
@@ -431,7 +431,7 @@ class _PatientFormState extends State<PatientFormScreen> {
                         const Row(
                           spacing: 6,
                           children: [
-                            Icon(Icons.person_outline, color: green, size: 19),
+                            Icon(Icons.person_outline, color: accent, size: 19),
                             Expanded(
                               child: Text(
                                 'Personal details',
@@ -468,7 +468,7 @@ class _PatientFormState extends State<PatientFormScreen> {
                           ),
                         Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
-                          spacing: 10,
+                          spacing: 8,
                           children: [
                             Expanded(
                               flex: 11,
@@ -493,7 +493,7 @@ class _PatientFormState extends State<PatientFormScreen> {
                         ),
                         Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
-                          spacing: 10,
+                          spacing: 8,
                           children: [
                             Expanded(
                               flex: 11,
@@ -547,7 +547,7 @@ class _PatientFormState extends State<PatientFormScreen> {
                             ? patientColumn([
                                 fieldLabel('After registration'),
                                 step,
-                              ], gap: 5)
+                              ], gap: 4)
                             : Row(
                                 spacing: 8,
                                 children: [
@@ -562,8 +562,15 @@ class _PatientFormState extends State<PatientFormScreen> {
                   ],
                 ),
               ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 4, 12, 7),
+              Container(
+                decoration: const BoxDecoration(
+                  color: Colors.white,
+                  border: Border(top: BorderSide(color: line)),
+                ),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.end,
                   spacing: 8,

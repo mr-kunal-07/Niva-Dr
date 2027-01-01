@@ -15,12 +15,12 @@ part 'visit_reports.dart';
 part 'visit_scan.dart';
 part 'visit_voice.dart';
 
-const _red = Color(0xffae3634);
+const _red = danger;
 const _small = TextStyle(fontSize: 12.5, height: 1.45, color: muted);
 const _title = TextStyle(
   fontSize: 16,
   height: 1.35,
-  color: ink,
+  color: heading,
   fontWeight: FontWeight.w700,
 );
 const _label = TextStyle(
@@ -29,7 +29,7 @@ const _label = TextStyle(
   color: ink,
   fontWeight: FontWeight.w600,
 );
-const _gap = SizedBox(height: 10);
+const _gap = SizedBox(height: 8);
 const _space = SizedBox(width: 8);
 Widget _heading(String label, VoidCallback? close) => Padding(
   padding: const EdgeInsets.only(left: 16, right: 6),
@@ -543,10 +543,10 @@ class _EditorState extends State<_Editor> with WidgetsBindingObserver {
   ]) {
     final open = expanded.contains(key);
     return Material(
-      color: open ? mint : paper,
+      color: open ? accentTint : paper,
       shape: RoundedRectangleBorder(
-        side: const BorderSide(color: line),
-        borderRadius: BorderRadius.circular(8),
+        side: BorderSide(color: open ? accent : line),
+        borderRadius: corners,
       ),
       child: InkWell(
         borderRadius: BorderRadius.circular(8),
@@ -560,14 +560,17 @@ class _EditorState extends State<_Editor> with WidgetsBindingObserver {
           }
         }),
         child: Container(
-          constraints: const BoxConstraints(minHeight: 46),
-          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+          constraints: const BoxConstraints(minHeight: 44),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           child: Row(
             children: [
-              Icon(icon, size: 17, color: green),
+              Icon(icon, size: 17, color: accent),
               const SizedBox(width: 6),
               Expanded(
-                child: Text(title, style: _label.copyWith(color: green)),
+                child: Text(
+                  title,
+                  style: _label.copyWith(color: open ? accent : ink),
+                ),
               ),
               if (summary.isNotEmpty)
                 Flexible(
@@ -580,7 +583,7 @@ class _EditorState extends State<_Editor> with WidgetsBindingObserver {
               Icon(
                 open ? Icons.expand_less : Icons.expand_more,
                 size: 18,
-                color: green,
+                color: accent,
               ),
             ],
           ),
@@ -613,7 +616,7 @@ class _EditorState extends State<_Editor> with WidgetsBindingObserver {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         fieldLabel(key == 'complaint' ? '$title *' : title),
-        const SizedBox(height: 5),
+        const SizedBox(height: 4),
         TextField(
           controller: inputs[key],
           minLines: key == 'complaint' ? 1 : 2,
@@ -641,7 +644,7 @@ class _EditorState extends State<_Editor> with WidgetsBindingObserver {
                       recording ? Icons.stop_rounded : Icons.mic_none_outlined,
                       size: 21,
                     ),
-                    color: recording ? _red : green,
+                    color: recording ? _red : accent,
                     tooltip: '$label $title',
                     onPressed: busy || picking || !recording && voice.capturing
                         ? null
@@ -667,7 +670,7 @@ class _EditorState extends State<_Editor> with WidgetsBindingObserver {
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       fieldLabel(label),
-      const SizedBox(height: 5),
+      const SizedBox(height: 4),
       TextField(
         controller: inputs[key],
         keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -688,6 +691,8 @@ class _EditorState extends State<_Editor> with WidgetsBindingObserver {
       key: ValueKey(selected),
       isExpanded: true,
       initialValue: values.containsKey(selected) ? selected : null,
+      style: selectionText,
+      borderRadius: corners,
       decoration: const InputDecoration(
         contentPadding: EdgeInsets.symmetric(horizontal: 9, vertical: 10),
       ),
@@ -846,7 +851,7 @@ class _EditorState extends State<_Editor> with WidgetsBindingObserver {
         if (files.isNotEmpty) ...[
           Text(
             '${full ? "Limit reached" : "${(remaining / 1048576).toStringAsFixed(2)} MB left"} · Names are optional',
-            style: _small.copyWith(color: green),
+            style: _small.copyWith(color: accent),
           ),
           for (final (i, file) in files.indexed)
             Padding(
@@ -939,9 +944,17 @@ class _EditorState extends State<_Editor> with WidgetsBindingObserver {
                       }
                     },
               borderRadius: BorderRadius.circular(8),
-              constraints: const BoxConstraints(minWidth: 68, minHeight: 40),
-              selectedColor: green,
-              fillColor: mint,
+              constraints: const BoxConstraints(minWidth: 68, minHeight: 42),
+              textStyle: const TextStyle(
+                fontFamily: 'Inter',
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+              borderColor: stroke,
+              selectedBorderColor: accent,
+              color: muted,
+              selectedColor: accent,
+              fillColor: accentTint,
               children: const [Text('TinyASR'), Text('Clinic')],
             ),
             _space,
@@ -974,7 +987,7 @@ class _EditorState extends State<_Editor> with WidgetsBindingObserver {
         total = value('totalCharge');
     final method = (double.tryParse(value('amountPaid')) ?? 0) > 0;
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(12),
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1055,7 +1068,7 @@ class _EditorState extends State<_Editor> with WidgetsBindingObserver {
               ),
               _gap,
               fieldLabel('Payment method'),
-              const SizedBox(height: 5),
+              const SizedBox(height: 4),
               _drop(
                 value('paymentMethod'),
                 const {
@@ -1088,7 +1101,7 @@ class _EditorState extends State<_Editor> with WidgetsBindingObserver {
         color: Colors.white,
         border: Border(top: BorderSide(color: line)),
       ),
-      padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 10),
+      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
       child: Row(
         children: [
           if (modified)
@@ -1252,7 +1265,7 @@ class _EditorState extends State<_Editor> with WidgetsBindingObserver {
                   )
                 else
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 3, 14, 9),
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
                     child: Row(
                       children: [
                         Expanded(
@@ -1269,7 +1282,7 @@ class _EditorState extends State<_Editor> with WidgetsBindingObserver {
                                 Text(
                                   problem.isEmpty ? status : 'Draft not saved',
                                   style: _small.copyWith(
-                                    color: problem.isEmpty ? green : _red,
+                                    color: problem.isEmpty ? success : _red,
                                   ),
                                 ),
                             ],

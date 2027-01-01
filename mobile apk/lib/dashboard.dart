@@ -15,21 +15,42 @@ const _periods = {
 const _link = TextStyle(
   fontSize: 13,
   fontWeight: FontWeight.w600,
-  color: green,
+  color: accent,
 );
 const _small = TextStyle(fontSize: 12, color: muted);
 const _label = TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: ink);
-const _title = TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: ink);
+const _title = TextStyle(
+  fontSize: 16,
+  fontWeight: FontWeight.w600,
+  letterSpacing: -.35,
+  color: heading,
+);
 const _divider = Divider(height: 1, color: line);
-const _arrow = Icon(Icons.chevron_right, size: 17, color: green);
+const _wideDashboard = 720.0;
+const _arrow = Icon(Icons.chevron_right, size: 17, color: accent);
 final _number = NumberFormat.decimalPattern('en_IN')..maximumFractionDigits = 2;
 final _percent = NumberFormat.decimalPattern('en_IN')
   ..maximumFractionDigits = 1;
 String _amount(num n) => '₹${_number.format(n)}';
-String _comparison(num n, num previous) {
-  if (n == previous) return 'No change';
-  if (previous == 0) return 'New this period';
-  return '${n > previous ? '↑' : '↓'} ${_percent.format((n - previous).abs() * 100 / previous)}% vs prior';
+Widget _comparison(num n, num previous) {
+  if (n == previous) return const Text('No change', style: _small);
+  if (previous == 0) return const Text('New this period', style: _small);
+  final percent = _percent.format((n - previous).abs() * 100 / previous);
+  return Text.rich(
+    TextSpan(
+      children: [
+        TextSpan(
+          text: '${n > previous ? '↑' : '↓'} $percent%',
+          style: TextStyle(
+            fontWeight: FontWeight.w600,
+            color: n > previous ? success : accent,
+          ),
+        ),
+        const TextSpan(text: ' vs prior'),
+      ],
+    ),
+    style: _small,
+  );
 }
 
 class DashboardScreen extends StatefulWidget {
@@ -41,7 +62,7 @@ class DashboardScreen extends StatefulWidget {
 class _DashboardState extends State<DashboardScreen>
     with WidgetsBindingObserver {
   String _period = 'week', _from = today(-6), _to = today(), _last = today();
-  bool _expanded = false;
+  bool? _expanded;
   Timer? _timer;
   int _request = 0, _todayRequest = 0;
   Json? _stats;
@@ -276,35 +297,29 @@ class _DashboardState extends State<DashboardScreen>
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         slivers: [
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
             sliver: SliverToBoxAdapter(
               child: Row(
-                spacing: 6,
+                spacing: 8,
                 children: [
                   Expanded(
                     child: Text(
                       'Good $greeting, Doctor',
                       style: _title.copyWith(
                         fontSize: (width * .051).clamp(17, 21).toDouble(),
-                        letterSpacing: -.5,
+                        letterSpacing: -.6,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
-                  InkWell(
-                    onTap: () => _navigate('/appointments?walkin=1'),
-                    child: const SizedBox(
-                      height: 44,
-                      child: Row(
-                        spacing: 5,
-                        children: [
-                          Icon(
-                            Icons.person_add_alt_outlined,
-                            size: 17,
-                            color: green,
-                          ),
-                          Text('Walk-in', style: _link),
-                        ],
-                      ),
+                  TextButton.icon(
+                    onPressed: () => _navigate('/appointments?walkin=1'),
+                    icon: const Icon(Icons.person_add_alt_outlined, size: 17),
+                    label: const Text('Walk-in', style: _link),
+                    style: TextButton.styleFrom(
+                      foregroundColor: accent,
+                      minimumSize: const Size(44, 44),
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
                     ),
                   ),
                 ],
@@ -313,16 +328,16 @@ class _DashboardState extends State<DashboardScreen>
           ),
           PinnedHeaderSliver(child: _SearchBar(_count, _alerts, _navigate)),
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 22),
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
             sliver: SliverToBoxAdapter(
               child: Column(
-                spacing: 10,
+                spacing: 8,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   _periodSwitch(width),
                   if (_period == 'custom')
                     Row(
-                      spacing: 7,
+                      spacing: 8,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Expanded(
@@ -357,8 +372,19 @@ class _DashboardState extends State<DashboardScreen>
                     const _Skeleton()
                   else ...[
                     _metrics(stats, width),
-                    _queueCard(),
-                    _followUps(stats),
+                    if (width >= _wideDashboard)
+                      Row(
+                        spacing: 8,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(child: _queueCard()),
+                          Expanded(child: _followUps(stats)),
+                        ],
+                      )
+                    else ...[
+                      _queueCard(),
+                      _followUps(stats),
+                    ],
                     _analytics(stats),
                     _recent(stats),
                   ],
@@ -372,10 +398,9 @@ class _DashboardState extends State<DashboardScreen>
   }
 
   Widget _periodSwitch(double width) => Container(
-    padding: const EdgeInsets.all(3),
     decoration: BoxDecoration(
       border: Border.all(color: line),
-      color: const Color(0xffebf1ef),
+      color: Colors.white,
       borderRadius: corners,
     ),
     child: Row(
@@ -400,16 +425,14 @@ class _DashboardState extends State<DashboardScreen>
               },
               excludeSemantics: true,
               child: Material(
-                color: entry.key == _period ? Colors.white : Colors.transparent,
-                elevation: entry.key == _period ? 1 : 0,
-                shadowColor: line,
+                color: entry.key == _period ? brandOrange : Colors.transparent,
                 borderRadius: corners,
                 child: InkWell(
                   borderRadius: corners,
                   onTap: () => _update(entry.key),
                   child: Container(
                     alignment: Alignment.center,
-                    height: 39,
+                    height: 44,
                     padding: const EdgeInsets.symmetric(horizontal: 2),
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
@@ -417,7 +440,7 @@ class _DashboardState extends State<DashboardScreen>
                         entry.value,
                         style: _link.copyWith(
                           fontSize: (width * .0325).clamp(11, 14).toDouble(),
-                          color: entry.key == _period ? green : muted,
+                          color: entry.key == _period ? onOrange : muted,
                         ),
                       ),
                     ),
@@ -431,53 +454,71 @@ class _DashboardState extends State<DashboardScreen>
   );
 
   Widget _metrics(Json stats, double width) {
-    Widget metric(
-      String title,
-      IconData icon,
-      Color color,
-      String field,
-      String? prior,
-    ) {
+    Widget metric(String title, IconData icon, String field, String? prior) {
       final num value = stats[field];
-      final hint = prior == null
-          ? '${stats['overdue']} overdue today'
-          : _comparison(value, stats[prior]);
+      final overdue = stats['overdue'] > 0;
       return Expanded(
         child: Semantics(
           button: true,
           label: '$title details',
-          child: GestureDetector(
-            onTap: () => _inspect(title),
-            child: panel(
-              padding: EdgeInsets.symmetric(
-                horizontal: width <= 360 ? 8 : 11,
-                vertical: width <= 360 ? 8 : 9,
-              ),
-              child: Column(
-                spacing: 2,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    spacing: 6,
-                    children: [
-                      Icon(icon, size: 16, color: color),
-                      Flexible(
-                        child: Text(
-                          title,
-                          style: _label.copyWith(fontSize: 13),
+          child: Material(
+            color: Colors.white,
+            shape: const RoundedRectangleBorder(
+              borderRadius: corners,
+              side: BorderSide(color: line),
+            ),
+            child: InkWell(
+              borderRadius: corners,
+              onTap: () => _inspect(title),
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: width <= 360 ? 8 : 12,
+                  vertical: 8,
+                ),
+                child: Column(
+                  spacing: 4,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      spacing: 4,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            title,
+                            style: _label.copyWith(fontSize: 13, color: muted),
+                          ),
+                        ),
+                        Icon(icon, size: 18, color: accent),
+                      ],
+                    ),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        field == 'paid'
+                            ? _amount(value)
+                            : _number.format(value),
+                        style: _title.copyWith(
+                          fontSize: 24,
+                          height: 1.1,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -.65,
                         ),
                       ),
-                    ],
-                  ),
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      field == 'paid' ? _amount(value) : _number.format(value),
-                      style: _title.copyWith(fontSize: 22, height: 1.15),
                     ),
-                  ),
-                  Text(hint, style: _small.copyWith(fontSize: 11.5)),
-                ],
+                    if (prior != null)
+                      _comparison(value, stats[prior])
+                    else
+                      Text(
+                        '${stats['overdue']} overdue today',
+                        style: overdue
+                            ? _small.copyWith(
+                                color: danger,
+                                fontWeight: FontWeight.w600,
+                              )
+                            : _small,
+                      ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -485,54 +526,33 @@ class _DashboardState extends State<DashboardScreen>
       );
     }
 
+    final cards = [
+      metric(
+        'Patients seen',
+        Icons.people_outline,
+        'uniquePatients',
+        'previousPatients',
+      ),
+      metric(
+        'Visits',
+        Icons.medical_services_outlined,
+        'visits',
+        'previousVisits',
+      ),
+      metric('Revenue', Icons.currency_rupee, 'paid', 'previousPaid'),
+      metric('Follow-ups', Icons.event_available_outlined, 'followUps', null),
+    ];
+    Widget row(List<Widget> items) => IntrinsicHeight(
+      child: Row(
+        spacing: 8,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: items,
+      ),
+    );
+    if (width >= _wideDashboard) return row(cards);
     return Column(
       spacing: 8,
-      children: [
-        IntrinsicHeight(
-          child: Row(
-            spacing: 8,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              metric(
-                'Patients seen',
-                Icons.people_outline,
-                green,
-                'uniquePatients',
-                'previousPatients',
-              ),
-              metric(
-                'Visits',
-                Icons.medical_services_outlined,
-                const Color(0xff6763be),
-                'visits',
-                'previousVisits',
-              ),
-            ],
-          ),
-        ),
-        IntrinsicHeight(
-          child: Row(
-            spacing: 8,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              metric(
-                'Revenue',
-                Icons.currency_rupee,
-                const Color(0xffa15f13),
-                'paid',
-                'previousPaid',
-              ),
-              metric(
-                'Follow-ups',
-                Icons.event_available_outlined,
-                const Color(0xff3974ad),
-                'followUps',
-                null,
-              ),
-            ],
-          ),
-        ),
-      ],
+      children: [row(cards.sublist(0, 2)), row(cards.sublist(2))],
     );
   }
 
@@ -540,11 +560,11 @@ class _DashboardState extends State<DashboardScreen>
       ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 44),
         child: Row(
-          spacing: 5,
+          spacing: 4,
           children: [
             Expanded(
               child: Wrap(
-                spacing: 6,
+                spacing: 8,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   Text(
@@ -562,7 +582,7 @@ class _DashboardState extends State<DashboardScreen>
                         horizontal: 6,
                       ),
                       decoration: const BoxDecoration(
-                        color: mint,
+                        color: accentTint,
                         borderRadius: corners,
                       ),
                       child: Text('$count', style: _link),
@@ -591,8 +611,8 @@ class _DashboardState extends State<DashboardScreen>
     onTap: tap,
     child: Container(
       alignment: Alignment.centerLeft,
-      constraints: const BoxConstraints(minHeight: 50),
-      padding: const EdgeInsets.symmetric(vertical: 5),
+      constraints: const BoxConstraints(minHeight: 48),
+      padding: const EdgeInsets.symmetric(vertical: 4),
       decoration: const BoxDecoration(
         border: Border(top: BorderSide(color: line)),
       ),
@@ -604,7 +624,7 @@ class _DashboardState extends State<DashboardScreen>
         Row(
           spacing: 8,
           children: [
-            Icon(icon, size: 17, color: green),
+            Icon(icon, size: 17, color: accent),
             Expanded(child: Text(label, style: _small.copyWith(fontSize: 13))),
             Expanded(
               child: Text(action, textAlign: TextAlign.end, style: _link),
@@ -614,7 +634,7 @@ class _DashboardState extends State<DashboardScreen>
         tap: () => _navigate(path),
       );
   Widget _queueCard() => panel(
-    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+    padding: const EdgeInsets.symmetric(horizontal: 12),
     child: Column(
       children: [
         _heading(
@@ -637,13 +657,19 @@ class _DashboardState extends State<DashboardScreen>
           for (final item in _queue!.take(3))
             _item(
               Row(
-                spacing: 6,
+                spacing: 8,
                 children: [
-                  Text(appointmentTime(item['time']), style: _small),
+                  Text(
+                    appointmentTime(item['time']),
+                    style: _small.copyWith(
+                      fontWeight: FontWeight.w500,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
                   Expanded(child: Text(item['name'], style: _label)),
                   ConstrainedBox(
                     constraints: BoxConstraints(
-                      maxWidth: MediaQuery.sizeOf(context).width * .34,
+                      maxWidth: MediaQuery.sizeOf(context).width * .37,
                     ),
                     child: AppointmentBadge(item['status']),
                   ),
@@ -666,8 +692,8 @@ class _DashboardState extends State<DashboardScreen>
         ),
         tooltip: '${call ? 'Call' : 'WhatsApp'} ${p['name']}',
         style: IconButton.styleFrom(
-          foregroundColor: green,
-          backgroundColor: mint,
+          foregroundColor: call ? ink : success,
+          backgroundColor: call ? paper : successTint,
           shape: const RoundedRectangleBorder(borderRadius: corners),
           minimumSize: const Size(44, 44),
         ),
@@ -680,7 +706,7 @@ class _DashboardState extends State<DashboardScreen>
     }
 
     return panel(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 12),
       child: Column(
         children: [
           _heading('Today’s follow-ups', '/follow-ups', count: _due.length),
@@ -712,6 +738,7 @@ class _DashboardState extends State<DashboardScreen>
   Widget _recent(Json data) {
     final list = rows(data['recent']);
     return panel(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
       child: Column(
         children: [
           _heading(
@@ -732,32 +759,35 @@ class _DashboardState extends State<DashboardScreen>
           else
             for (final p in list)
               _item(
-                Column(
-                  spacing: 4,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      spacing: 6,
-                      children: [
-                        Expanded(child: _identity(p)),
-                        const Text('View profile', style: _link),
-                        _arrow,
-                      ],
-                    ),
-                    Wrap(
-                      alignment: WrapAlignment.spaceBetween,
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        Text(
-                          'Last visit  ${date(p['lastVisit'])}',
-                          style: _small,
-                        ),
-                        Text('Visits  ${p['visitCount']}', style: _small),
-                        Text(p['phone'], style: _small),
-                      ],
-                    ),
-                  ],
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Column(
+                    spacing: 4,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        spacing: 6,
+                        children: [
+                          Expanded(child: _identity(p)),
+                          const Text('View profile', style: _link),
+                          _arrow,
+                        ],
+                      ),
+                      Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          Text(
+                            'Last visit  ${date(p['lastVisit'])}',
+                            style: _small,
+                          ),
+                          Text('Visits  ${p['visitCount']}', style: _small),
+                          Text(p['phone'], style: _small),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
                 tap: () => _navigate('/patients/${p['id']}'),
               ),
@@ -768,124 +798,157 @@ class _DashboardState extends State<DashboardScreen>
 
   Widget _analytics(Json stats) {
     final points = rows(stats['trend']);
+    final hasActivity =
+        points.isNotEmpty && (stats['newPatients'] + stats['visits']) > 0;
+    final expanded = _expanded ?? hasActivity;
+    Widget charts(Widget activity, Widget revenue) =>
+        MediaQuery.sizeOf(context).width >= _wideDashboard
+        ? Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: activity),
+              Expanded(child: revenue),
+            ],
+          )
+        : Column(children: [activity, _divider, revenue]);
     return panel(
       padding: EdgeInsets.zero,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          InkWell(
-            onTap: () => setState(() => _expanded = !_expanded),
-            child: Container(
-              constraints: const BoxConstraints(minHeight: 52),
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Row(
-                spacing: 8,
-                children: [
-                  const Icon(Icons.insights_outlined, size: 20, color: green),
-                  const Expanded(child: Text('Analytics', style: _title)),
-                  Icon(
-                    _expanded ? Icons.expand_less : Icons.expand_more,
-                    size: 20,
-                    color: green,
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Flexible(
+                child: Semantics(
+                  button: true,
+                  expanded: expanded,
+                  child: InkWell(
+                    onTap: () => setState(() => _expanded = !expanded),
+                    child: Container(
+                      constraints: const BoxConstraints(minHeight: 48),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: Row(
+                        spacing: 8,
+                        children: [
+                          const Flexible(
+                            child: Text('Analytics', style: _title),
+                          ),
+                          Icon(
+                            expanded ? Icons.expand_less : Icons.expand_more,
+                            size: 20,
+                            color: muted,
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
-                ],
+                ),
               ),
-            ),
+              if (expanded)
+                Flexible(
+                  child: TextButton(
+                    onPressed: () => _inspect('Daily breakdown'),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(child: Text('Daily breakdown', style: _link)),
+                        _arrow,
+                      ],
+                    ),
+                  ),
+                ),
+            ],
           ),
-          if (_expanded) ...[
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton(
-                onPressed: () => _inspect('Daily breakdown'),
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
+          if (expanded) ...[
+            _divider,
+            charts(
+              Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  spacing: 8,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text('Daily breakdown', style: _link),
-                    _arrow,
+                    const Wrap(
+                      spacing: 12,
+                      runSpacing: 6,
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text('Patient activity', style: _title),
+                        Wrap(
+                          spacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Icon(
+                              Icons.square_rounded,
+                              size: 10,
+                              color: brandOrange,
+                            ),
+                            Text('Visits', style: _small),
+                            Icon(
+                              Icons.square_rounded,
+                              size: 10,
+                              color: _registration,
+                            ),
+                            Text('New patients', style: _small),
+                          ],
+                        ),
+                      ],
+                    ),
+                    if (hasActivity)
+                      _Plot(
+                        points,
+                        false,
+                        key: ValueKey('activity-$_period-$_last-$_from'),
+                      )
+                    else
+                      emptyState(
+                        Icons.medical_services_outlined,
+                        'No activity in this period',
+                        'Registrations and visits will appear here.',
+                        action: OutlinedButton.icon(
+                          onPressed: () => _navigate('/patients/new'),
+                          icon: const Icon(Icons.add),
+                          label: const Text('Add patient'),
+                        ),
+                      ),
                   ],
                 ),
               ),
-            ),
-            _divider,
-            Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                spacing: 10,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Wrap(
-                    spacing: 12,
-                    runSpacing: 6,
-                    alignment: WrapAlignment.spaceBetween,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Text('Patient activity', style: _title),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        spacing: 5,
-                        children: [
-                          Icon(Icons.circle, size: 9, color: green),
-                          Text('Visits', style: _small),
-                          Icon(Icons.circle, size: 9, color: _blue),
-                          Text('New patients', style: _small),
-                        ],
-                      ),
-                    ],
-                  ),
-                  if (points.isNotEmpty &&
-                      (stats['newPatients'] + stats['visits']) > 0)
-                    _Plot(
-                      points,
-                      false,
-                      key: ValueKey('activity-$_period-$_last-$_from'),
-                    )
-                  else
-                    emptyState(
-                      Icons.medical_services_outlined,
-                      'No activity in this period',
-                      'Registrations and visits will appear here.',
-                      action: OutlinedButton.icon(
-                        onPressed: () => _navigate('/patients/new'),
-                        icon: const Icon(Icons.add),
-                        label: const Text('Add patient'),
-                      ),
+              Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  spacing: 8,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Wrap(
+                      spacing: 6,
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text('Revenue', style: _title),
+                        Text('Paid amount by visit date', style: _small),
+                      ],
                     ),
-                ],
-              ),
-            ),
-            _divider,
-            Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                spacing: 10,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Wrap(
-                    spacing: 6,
-                    alignment: WrapAlignment.spaceBetween,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Text('Revenue', style: _title),
-                      Text('Paid amount by visit date', style: _small),
-                    ],
-                  ),
-                  if (points.isNotEmpty && stats['paid'] > 0)
-                    _Plot(
-                      points,
-                      true,
-                      key: ValueKey('paid-$_period-$_last-$_from'),
-                    )
-                  else
-                    emptyState(
-                      Icons.currency_rupee,
-                      'No payments recorded',
-                      'Enter the amount paid when saving a visit.',
-                      action: TextButton(
-                        onPressed: () => _navigate('/patients'),
-                        child: const Text('Find a patient'),
+                    if (points.isNotEmpty && stats['paid'] > 0)
+                      _Plot(
+                        points,
+                        true,
+                        key: ValueKey('paid-$_period-$_last-$_from'),
+                      )
+                    else
+                      emptyState(
+                        Icons.currency_rupee,
+                        'No payments recorded',
+                        'Enter the amount paid when saving a visit.',
+                        action: TextButton(
+                          onPressed: () => _navigate('/patients'),
+                          child: const Text('Find a patient'),
+                        ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
             ),
           ],
@@ -968,14 +1031,14 @@ class _SearchBarState extends State<_SearchBar> {
   @override
   Widget build(BuildContext context) => Container(
     color: paper,
-    padding: const EdgeInsets.fromLTRB(12, 5, 12, 9),
+    padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
     child: TextFieldTapRegion(
       child: Column(
         spacing: 4,
         mainAxisSize: MainAxisSize.min,
         children: [
           Row(
-            spacing: 6,
+            spacing: 8,
             children: [
               Expanded(
                 child: TextField(
@@ -987,7 +1050,9 @@ class _SearchBarState extends State<_SearchBar> {
                   onTapOutside: (_) => _focus.unfocus(),
                   decoration: InputDecoration(
                     counterText: '',
-                    hintText: 'Search name, mobile or ID',
+                    hintText: MediaQuery.sizeOf(context).width < 360
+                        ? 'Name, mobile or ID'
+                        : 'Search name, mobile or ID',
                     isDense: true,
                     prefixIcon: const Icon(
                       Icons.search,
@@ -1010,6 +1075,8 @@ class _SearchBarState extends State<_SearchBar> {
               ),
               Badge.count(
                 count: widget.count,
+                backgroundColor: brandOrange,
+                textColor: onOrange,
                 isLabelVisible: widget.count > 0,
                 offset: const Offset(-2, 1),
                 child: IconButton.outlined(
@@ -1022,7 +1089,7 @@ class _SearchBarState extends State<_SearchBar> {
                     minimumSize: const Size(44, 44),
                     foregroundColor: ink,
                     backgroundColor: Colors.white,
-                    side: const BorderSide(color: line),
+                    side: const BorderSide(color: stroke),
                     shape: const RoundedRectangleBorder(borderRadius: corners),
                   ),
                   onPressed: widget.alerts,
@@ -1249,7 +1316,7 @@ class _Bin {
   }
 }
 
-const _blue = Color(0xff3574ce);
+const _registration = Color(0xff94a3b8);
 
 class _Plot extends StatefulWidget {
   const _Plot(this.points, this.revenue, {super.key});
@@ -1280,10 +1347,19 @@ class _PlotState extends State<_Plot> {
                 ) /
                 4)
             .ceil();
-    final margin = revenue ? 0.0 : 38.0;
+    final margin = revenue ? 0.0 : 32.0;
     final labels = widget.points;
+    final byWeekday =
+        labels.length <= 7 && !labels.first['label'].contains('/');
+    Alignment tickAlignment(int i) {
+      if (byWeekday || labels.length == 1) return Alignment.center;
+      if (i == 0) return Alignment.centerLeft;
+      if (i == labels.length - 1) return Alignment.centerRight;
+      return Alignment.center;
+    }
+
     return Column(
-      spacing: 7,
+      spacing: 4,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Wrap(
@@ -1292,7 +1368,7 @@ class _PlotState extends State<_Plot> {
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             Text(point.label, style: _small),
-            Text(valueFor(point), style: _label),
+            Text(valueFor(point), style: _label.copyWith(fontSize: 13)),
           ],
         ),
         Semantics(
@@ -1309,7 +1385,7 @@ class _PlotState extends State<_Plot> {
               ? () => setState(() => index = selected - 1)
               : null,
           child: SizedBox(
-            height: 146,
+            height: 136,
             child: LayoutBuilder(
               builder: (context, box) {
                 void choose(Offset offset) {
@@ -1363,19 +1439,16 @@ class _PlotState extends State<_Plot> {
         Padding(
           padding: EdgeInsets.only(left: margin),
           child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               for (final entry in labels.indexed)
                 if (entry.$1 == 0 ||
                     entry.$1 == labels.length - 1 ||
-                    (!revenue &&
-                        ((labels.length <= 7 &&
-                                !entry.$2['label'].contains('/')) ||
-                            (labels.length > 5 &&
-                                entry.$1 == labels.length ~/ 2))))
-                  Flexible(
+                    byWeekday ||
+                    (labels.length > 5 && entry.$1 == labels.length ~/ 2))
+                  Expanded(
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
+                      alignment: tickAlignment(entry.$1),
                       child: Text(
                         entry.$2['label'],
                         style: _small.copyWith(fontSize: 11),
@@ -1426,16 +1499,17 @@ class _Chart extends CustomPainter {
           ..shader = const LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [Color(0x3d4c87ed), Color(0x054c87ed)],
+            colors: [Color(0x40f97316), Color(0x07f97316)],
           ).createShader(Offset.zero & size),
       );
       final linePaint = Paint()
-        ..strokeWidth = 2.6
+        ..strokeWidth = 2.5
         ..strokeCap = StrokeCap.round
-        ..color = _blue;
+        ..color = brandOrange;
       for (int i = 1; i < points.length; i++) {
         canvas.drawLine(points[i - 1], points[i], linePaint);
       }
+      canvas.drawCircle(points[selected], 6, Paint()..color = Colors.white);
       canvas.drawCircle(points[selected], 4, linePaint);
     } else {
       final w = math.min(17.0, width * .37);
@@ -1444,7 +1518,7 @@ class _Chart extends CustomPainter {
         if (i == selected)
           canvas.drawRect(
             Rect.fromLTWH(i * width, 0, width, size.height),
-            Paint()..color = const Color(0x10086859),
+            Paint()..color = accentTint,
           );
         void bar(num value, double x, Color color) {
           final h = value * size.height / (step * 4);
@@ -1458,8 +1532,8 @@ class _Chart extends CustomPainter {
           );
         }
 
-        bar(p.visits, cx - w * 1.1, green);
-        bar(p.registrations, cx + w * .1, _blue);
+        bar(p.visits, cx - w * 1.1, brandOrange);
+        bar(p.registrations, cx + w * .1, _registration);
       }
     }
   }

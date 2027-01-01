@@ -2,19 +2,19 @@ import 'package:flutter/material.dart';
 import 'core.dart';
 
 const warningInk = Color(0xffa3491f);
-const dangerInk = Color(0xffaa352f);
+const dangerInk = danger;
 const patientTitle = TextStyle(
   fontSize: 20,
   height: 1.25,
   fontWeight: FontWeight.w700,
-  color: ink,
+  color: heading,
   letterSpacing: -.5,
 );
 const patientHeading = TextStyle(
   fontSize: 16,
   height: 1.3,
   fontWeight: FontWeight.w700,
-  color: ink,
+  color: heading,
 );
 const patientLabel = TextStyle(
   fontSize: 14,
@@ -24,10 +24,10 @@ const patientLabel = TextStyle(
 );
 const patientSmall = TextStyle(fontSize: 12.5, height: 1.4, color: muted);
 const patientSubtle = TextStyle(fontSize: 13, height: 1.4, color: ink);
-const patientSpace = SizedBox(height: 10);
+const patientSpace = SizedBox(height: 8);
 const patientLine = Divider(color: line, height: 1, thickness: 1);
 
-Widget patientColumn(List<Widget> items, {double gap = 10}) => Column(
+Widget patientColumn(List<Widget> items, {double gap = 8}) => Column(
   mainAxisSize: MainAxisSize.min,
   crossAxisAlignment: CrossAxisAlignment.stretch,
   spacing: gap,
@@ -70,9 +70,9 @@ Widget patientButton(
           : danger
           ? dangerInk
           : primary
-          ? Colors.white
+          ? onOrange
           : plain
-          ? green
+          ? accent
           : ink,
     ),
     padding: WidgetStatePropertyAll(
@@ -100,7 +100,7 @@ Widget patientIcon(
   String label,
   IconData icon,
   VoidCallback? action, {
-  Color color = green,
+  Color color = accent,
 }) => IconButton(
   tooltip: label,
   icon: Icon(icon, size: 19),
@@ -164,7 +164,7 @@ Widget patientLoading() => const Padding(
   child: Center(
     child: SizedBox.square(
       dimension: 24,
-      child: CircularProgressIndicator(strokeWidth: 2.4, color: green),
+      child: CircularProgressIndicator(strokeWidth: 2.4, color: accent),
     ),
   ),
 );
@@ -172,7 +172,7 @@ Widget patientLoading() => const Padding(
 Widget patientSearch(
   TextEditingController controller,
   ValueChanged<String> search, {
-  String hint = 'Search name, mobile or patient ID',
+  String hint = 'Name, mobile or ID',
 }) => TextField(
   controller: controller,
   onChanged: search,
@@ -196,95 +196,6 @@ Widget patientSearch(
             controller.clear();
             search('');
           }),
-  ),
-);
-
-Widget patientSegments(
-  List<String> labels,
-  int selected,
-  ValueChanged<int> change, {
-  List<int>? counts,
-}) => Container(
-  padding: const EdgeInsets.all(3),
-  decoration: BoxDecoration(
-    color: const Color(0xffe9f2ef),
-    borderRadius: BorderRadius.circular(8),
-  ),
-  child: Row(
-    children: List.generate(labels.length, (index) {
-      final active = selected == index;
-      return Expanded(
-        child: Semantics(
-          button: true,
-          selected: active,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 150),
-            decoration: BoxDecoration(
-              color: active ? Colors.white : Colors.transparent,
-              borderRadius: BorderRadius.circular(8),
-              boxShadow: active
-                  ? const [
-                      BoxShadow(
-                        color: Color(0x12123322),
-                        blurRadius: 5,
-                        offset: Offset(0, 2),
-                      ),
-                    ]
-                  : null,
-            ),
-            child: InkWell(
-              onTap: () => change(index),
-              borderRadius: BorderRadius.circular(8),
-              child: Container(
-                height: 44,
-                alignment: Alignment.center,
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    spacing: 5,
-                    children: [
-                      Text(
-                        labels[index],
-                        style: TextStyle(
-                          color: active ? green : const Color(0xff435f59),
-                          fontSize: counts != null ? 12.5 : 13,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      if (counts != null)
-                        Container(
-                          decoration: BoxDecoration(
-                            color: index == 0
-                                ? const Color(0xfffce5df)
-                                : const Color(0xffd8eae4),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 5,
-                            vertical: 2,
-                          ),
-                          child: Text(
-                            '${counts[index]}',
-                            style: TextStyle(
-                              color: index == 0
-                                  ? const Color(0xff933622)
-                                  : green,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-    }),
   ),
 );
 
@@ -331,7 +242,7 @@ Widget patientChoice(
         isExpanded: true,
         icon: const Icon(Icons.keyboard_arrow_down, size: 20, color: ink),
         borderRadius: BorderRadius.circular(8),
-        style: const TextStyle(fontSize: 15, color: ink),
+        style: selectionText,
         onChanged: (next) {
           if (next != null) onChanged(next);
         },

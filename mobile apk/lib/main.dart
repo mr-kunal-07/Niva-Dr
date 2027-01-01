@@ -17,23 +17,37 @@ Future<void> main() async {
 }
 
 ThemeData buildTheme() {
-  const stroke = OutlineInputBorder(
-    borderSide: BorderSide(color: Color(0xffc6dcd7)),
+  const inputStroke = OutlineInputBorder(
+    borderSide: BorderSide(color: stroke),
     borderRadius: corners,
   );
   const round = RoundedRectangleBorder(borderRadius: corners);
-  const shade = Color(0xff08705d);
-  final scheme = ColorScheme.fromSeed(seedColor: green).copyWith(
-    primary: shade,
+  // The deeper orange is readable on white for links, controls and focus.
+  // The brighter brand shade is reserved for filled actions with dark text.
+  final scheme = ColorScheme.fromSeed(seedColor: brandOrange).copyWith(
+    primary: accent,
     onPrimary: Colors.white,
-    secondary: green,
+    primaryContainer: accentTint,
+    onPrimaryContainer: accent,
+    secondary: accent,
+    onSecondary: Colors.white,
+    secondaryContainer: accentTint,
+    onSecondaryContainer: accent,
     surface: Colors.white,
+    surfaceContainerLowest: Colors.white,
+    surfaceContainerLow: paper,
+    surfaceContainer: paper,
+    surfaceContainerHigh: layer,
+    surfaceContainerHighest: line,
+    surfaceTint: Colors.transparent,
     onSurface: ink,
     onSurfaceVariant: muted,
     outline: muted,
     outlineVariant: line,
-    primaryContainer: mint,
-    error: const Color(0xffaf3229),
+    error: danger,
+    onError: Colors.white,
+    errorContainer: dangerTint,
+    onErrorContainer: danger,
   );
   final base = ThemeData(
     useMaterial3: true,
@@ -43,6 +57,26 @@ ThemeData buildTheme() {
   return base.copyWith(
     scaffoldBackgroundColor: paper,
     dividerColor: line,
+    textSelectionTheme: const TextSelectionThemeData(
+      cursorColor: accent,
+      selectionColor: Color(0x33f97316),
+      selectionHandleColor: accent,
+    ),
+    bottomSheetTheme: const BottomSheetThemeData(
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+    ),
+    datePickerTheme: const DatePickerThemeData(
+      backgroundColor: Colors.white,
+      shape: round,
+      headerBackgroundColor: accentTint,
+      headerForegroundColor: heading,
+    ),
+    timePickerTheme: const TimePickerThemeData(
+      backgroundColor: Colors.white,
+      shape: round,
+    ),
+    popupMenuTheme: const PopupMenuThemeData(color: Colors.white, shape: round),
     dividerTheme: const DividerThemeData(color: line, thickness: 1, space: 1),
     textTheme: base.textTheme.copyWith(
       bodyLarge: const TextStyle(fontFamily: 'Inter', fontSize: 15, color: ink),
@@ -61,26 +95,26 @@ ThemeData buildTheme() {
         fontFamily: 'Inter',
         fontSize: 20,
         fontWeight: FontWeight.w700,
-        letterSpacing: -.65,
-        color: ink,
+        letterSpacing: -.5,
+        color: heading,
       ),
       titleMedium: const TextStyle(
         fontFamily: 'Inter',
         fontSize: 16,
         fontWeight: FontWeight.w600,
-        letterSpacing: -.4,
-        color: ink,
+        letterSpacing: -.25,
+        color: heading,
       ),
     ),
-    iconTheme: const IconThemeData(size: 19, color: green),
+    iconTheme: const IconThemeData(size: 19, color: accent),
     appBarTheme: const AppBarThemeData(
       backgroundColor: Colors.white,
-      foregroundColor: ink,
+      foregroundColor: heading,
       surfaceTintColor: Colors.transparent,
       systemOverlayStyle: SystemUiOverlayStyle.dark,
       centerTitle: false,
       titleTextStyle: TextStyle(
-        color: ink,
+        color: heading,
         fontSize: 17,
         fontFamily: 'Inter',
         fontWeight: FontWeight.w600,
@@ -89,8 +123,8 @@ ThemeData buildTheme() {
     iconButtonTheme: IconButtonThemeData(
       style: IconButton.styleFrom(
         iconSize: 20,
-        foregroundColor: green,
-        minimumSize: const Size(42, 42),
+        foregroundColor: accent,
+        minimumSize: const Size(44, 44),
         shape: round,
       ),
     ),
@@ -98,18 +132,24 @@ ThemeData buildTheme() {
       isDense: true,
       filled: true,
       fillColor: Colors.white,
-      hintStyle: TextStyle(color: Color(0xff839893), fontSize: 14),
-      contentPadding: EdgeInsets.symmetric(horizontal: 11, vertical: 13),
+      hintStyle: TextStyle(color: muted, fontSize: 14),
+      prefixIconColor: muted,
+      suffixIconColor: muted,
+      contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 12),
       errorMaxLines: 3,
-      border: stroke,
-      enabledBorder: stroke,
+      border: inputStroke,
+      enabledBorder: inputStroke,
       focusedBorder: OutlineInputBorder(
         borderRadius: corners,
-        borderSide: BorderSide(color: Color(0xff0dae86), width: 1.4),
+        borderSide: BorderSide(color: accent, width: 1.5),
       ),
       errorBorder: OutlineInputBorder(
         borderRadius: corners,
-        borderSide: BorderSide(color: Colors.red),
+        borderSide: BorderSide(color: danger),
+      ),
+      focusedErrorBorder: OutlineInputBorder(
+        borderRadius: corners,
+        borderSide: BorderSide(color: danger, width: 1.5),
       ),
     ),
     filledButtonTheme: FilledButtonThemeData(
@@ -117,23 +157,27 @@ ThemeData buildTheme() {
         shape: round,
         minimumSize: const Size(44, 44),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         textStyle: const TextStyle(
           fontSize: 14,
           fontFamily: 'Inter',
           fontWeight: FontWeight.w600,
         ),
-        backgroundColor: shade,
+        backgroundColor: brandOrange,
+        foregroundColor: onOrange,
+        disabledBackgroundColor: line,
+        disabledForegroundColor: muted,
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
-        foregroundColor: const Color(0xff2d554e),
+        foregroundColor: ink,
+        backgroundColor: Colors.white,
         shape: round,
-        minimumSize: const Size(40, 44),
-        side: const BorderSide(color: Color(0xffcddfdb)),
+        minimumSize: const Size(44, 44),
+        side: const BorderSide(color: stroke),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         textStyle: const TextStyle(
           fontSize: 13,
           fontFamily: 'Inter',
@@ -144,7 +188,8 @@ ThemeData buildTheme() {
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
         shape: round,
-        minimumSize: const Size(32, 42),
+        minimumSize: const Size(32, 44),
+        foregroundColor: accent,
         padding: const EdgeInsets.symmetric(horizontal: 7),
         textStyle: const TextStyle(
           fontFamily: 'Inter',
@@ -158,7 +203,8 @@ ThemeData buildTheme() {
       backgroundColor: Colors.white,
     ),
     snackBarTheme: const SnackBarThemeData(
-      backgroundColor: Color(0xff133f36),
+      backgroundColor: ink,
+      actionTextColor: Color(0xffffbd82),
       shape: round,
       behavior: SnackBarBehavior.floating,
     ),
@@ -292,14 +338,14 @@ class Shell extends StatelessWidget {
     final keyboard = MediaQuery.viewInsetsOf(context).bottom > 80;
     return Scaffold(
       appBar: PreferredSize(
-        preferredSize: const Size.fromHeight(58),
+        preferredSize: const Size.fromHeight(56),
         child: Material(
           color: Colors.white,
           child: SafeArea(
             bottom: false,
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 12),
-              height: 58,
+              height: 56,
               decoration: const BoxDecoration(
                 border: Border(bottom: BorderSide(color: line)),
               ),
@@ -317,24 +363,28 @@ class Shell extends StatelessWidget {
                           final name = api.profile['clinicName'] ?? '';
                           return Row(
                             children: [
-                              if (logo != '')
-                                Padding(
-                                  padding: const EdgeInsets.only(right: 7),
-                                  child: ClipRRect(
-                                    borderRadius: corners,
-                                    child: Image.memory(
-                                      base64Decode(logo.split(',').last),
-                                      width: 34,
-                                      height: 34,
-                                    ),
-                                  ),
-                                ),
+                              ClipRRect(
+                                borderRadius: corners,
+                                child: logo == ''
+                                    ? Image.asset(
+                                        'assets/niva.png',
+                                        width: 32,
+                                        height: 32,
+                                      )
+                                    : Image.memory(
+                                        base64Decode(logo.split(',').last),
+                                        width: 32,
+                                        height: 32,
+                                      ),
+                              ),
+                              const SizedBox(width: 8),
                               Expanded(
                                 child: Text(
                                   name == '' ? 'Clinic portal' : name,
                                   style: const TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w600,
+                                    fontSize: 15,
+                                    color: heading,
+                                    fontWeight: FontWeight.w700,
                                     letterSpacing: -.3,
                                   ),
                                   maxLines: 2,
@@ -378,7 +428,7 @@ class Shell extends StatelessWidget {
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 4,
-                    vertical: 5,
+                    vertical: 4,
                   ),
                   child: Row(
                     children: destinations.map((d) {
@@ -409,9 +459,9 @@ class Shell extends StatelessWidget {
                               duration: MediaQuery.disableAnimationsOf(context)
                                   ? Duration.zero
                                   : const Duration(milliseconds: 150),
-                              height: 53,
+                              height: 50,
                               decoration: BoxDecoration(
-                                color: active ? mint : Colors.transparent,
+                                color: active ? accentTint : Colors.transparent,
                                 borderRadius: corners,
                               ),
                               child: Column(
@@ -419,17 +469,17 @@ class Shell extends StatelessWidget {
                                 children: [
                                   Icon(
                                     d.$3,
-                                    color: active ? green : muted,
+                                    color: active ? accent : muted,
                                     size: 22,
                                   ),
-                                  const SizedBox(height: 4),
+                                  const SizedBox(height: 3),
                                   FittedBox(
                                     fit: BoxFit.scaleDown,
                                     child: Text(
                                       d.$2,
                                       maxLines: 1,
                                       style: TextStyle(
-                                        color: active ? green : muted,
+                                        color: active ? accent : muted,
                                         letterSpacing: -.3,
                                         fontSize: compact ? 11 : 12,
                                         fontWeight: active

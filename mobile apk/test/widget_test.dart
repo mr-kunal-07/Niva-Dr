@@ -101,6 +101,38 @@ void main() {
     await t.pumpAndSettle();
   }
 
+  test(
+    'Primary actions, links and status text stay legible on their surfaces',
+    () {
+      final theme = buildTheme();
+      final button = theme.filledButtonTheme.style!;
+      for (final (text, surface) in [
+        (
+          button.foregroundColor!.resolve({})!,
+          button.backgroundColor!.resolve({})!,
+        ),
+        (
+          destructiveAction.foregroundColor!.resolve({})!,
+          destructiveAction.backgroundColor!.resolve({})!,
+        ),
+        (
+          theme.textButtonTheme.style!.foregroundColor!.resolve({})!,
+          Colors.white,
+        ),
+        (theme.inputDecorationTheme.hintStyle!.color!, Colors.white),
+        (accent, accentTint),
+        (success, successTint),
+        (danger, dangerTint),
+        (muted, layer),
+      ]) {
+        final values = [text.computeLuminance(), surface.computeLuminance()]
+          ..sort();
+        final ratio = (values.last + .05) / (values.first + .05);
+        expect(ratio, greaterThanOrEqualTo(4.5), reason: '$text on $surface');
+      }
+    },
+  );
+
   test('Only HTTPS clinic origins and loopback are accepted', () {
     expect(
       parseOrigin(' https://clinic.example.test/ '),

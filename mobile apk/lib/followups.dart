@@ -311,6 +311,12 @@ class _RemindersState extends State<_Reminders> with WidgetsBindingObserver {
   Widget _row(Json r) {
     final String state = r['status'];
     final failed = state == 'failed';
+    final (tone, tint) = switch (state) {
+      'failed' => (dangerInk, dangerTint),
+      'delivered' || 'accepted' => (success, successTint),
+      'cancelled' || 'unknown' => (muted, layer),
+      _ => (accent, accentTint),
+    };
     final label = failed ? 'Retry' : 'Reschedule';
     final action = failed ? 'retry' : 'reschedule';
     final editable =
@@ -346,16 +352,12 @@ class _RemindersState extends State<_Reminders> with WidgetsBindingObserver {
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(8),
-                  color: failed
-                      ? const Color(0xffffeeeb)
-                      : state == 'cancelled'
-                      ? paper
-                      : mint,
+                  color: tint,
                 ),
                 child: Text(
                   _statuses[state] ?? state,
                   style: patientSmall.copyWith(
-                    color: failed ? dangerInk : green,
+                    color: tone,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -443,7 +445,7 @@ class _RemindersState extends State<_Reminders> with WidgetsBindingObserver {
             child: Row(
               spacing: 6,
               children: [
-                const Icon(Icons.more_time_outlined, size: 20, color: green),
+                const Icon(Icons.more_time_outlined, size: 20, color: accent),
                 Expanded(
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
@@ -562,18 +564,38 @@ class _RemindersState extends State<_Reminders> with WidgetsBindingObserver {
               ],
             ),
             patientSpace,
-            patientSearch(search, _search, hint: 'Name, mobile or ID'),
+            patientSearch(search, _search),
             patientSpace,
             if (followError != '')
               patientRetry(followError, _followUps)
             else if (returns == null)
               patientLoading()
             else ...[
-              patientSegments(
+              clinicTabs(
                 bands,
                 selected,
                 _switch,
-                counts: groups.map((g) => g.length).toList(),
+                badge: (index) {
+                  final count = groups[index].length;
+                  final overdue = index == 0 && count > 0;
+                  return Container(
+                    decoration: BoxDecoration(
+                      color: overdue ? dangerTint : layer,
+                      borderRadius: corners,
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    child: Text(
+                      '$count',
+                      style: patientSmall.copyWith(
+                        color: overdue ? dangerInk : ink,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  );
+                },
               ),
               patientSpace,
               if (list.isEmpty)

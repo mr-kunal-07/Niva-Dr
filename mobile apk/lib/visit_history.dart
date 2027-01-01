@@ -174,10 +174,10 @@ class _VisitCardState extends State<VisitCard> {
           Widget item(IconData icon, String text, {bool danger = false}) =>
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                leading: Icon(icon, color: danger ? _red : green),
+                leading: Icon(icon, color: danger ? _red : accent),
                 title: Text(
                   text,
-                  style: _label.copyWith(color: danger ? _red : green),
+                  style: _label.copyWith(color: danger ? _red : accent),
                 ),
                 onTap: () => Navigator.pop(ctx, text),
               );
@@ -235,7 +235,7 @@ class _VisitCardState extends State<VisitCard> {
                         Text(
                           '₹${v['totalCharge']} · $billing',
                           style: _small.copyWith(
-                            color: billing == 'Paid' ? green : muted,
+                            color: billing == 'Paid' ? success : muted,
                           ),
                         ),
                     ],

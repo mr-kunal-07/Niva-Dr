@@ -29,7 +29,7 @@ class _SecretFieldState extends State<SecretField> {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       fieldLabel(widget.label),
-      const SizedBox(height: 5),
+      const SizedBox(height: 4),
       TextField(
         controller: widget.controller,
         autocorrect: false,
@@ -232,6 +232,7 @@ class _LoginState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
+    backgroundColor: accentTint,
     body: SafeArea(
       child: LayoutBuilder(
         builder: (ctx, size) => SingleChildScrollView(
@@ -244,195 +245,158 @@ class _LoginState extends State<LoginScreen> {
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 420),
                 child: panel(
-                  padding: EdgeInsets.zero,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (MediaQuery.viewInsetsOf(context).bottom < 80)
-                        Stack(
-                          children: [
-                            ClipRRect(
-                              borderRadius: corners,
-                              child: Image.asset(
-                                'assets/morning.png',
-                                height: !online && error.isNotEmpty
-                                    ? 72
-                                    : (size.maxHeight * .20).clamp(110, 166),
-                                width: double.infinity,
-                                fit: BoxFit.cover,
-                              ),
-                            ),
-                            Positioned(
-                              left: 12,
-                              top: 10,
-                              child: Container(
-                                padding: const EdgeInsets.fromLTRB(5, 3, 10, 3),
-                                decoration: const BoxDecoration(
-                                  color: Color(0xf5fafffd),
-                                  borderRadius: corners,
-                                ),
-                                child: Row(
-                                  children: [
-                                    Image.asset(
-                                      'assets/niva.png',
-                                      width: 25,
-                                      height: 25,
-                                    ),
-                                    const SizedBox(width: 5),
-                                    const Text(
-                                      'Niva',
-                                      style: TextStyle(
-                                        fontSize: 22,
-                                        fontWeight: FontWeight.w700,
-                                        letterSpacing: -1,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 19, 20, 8),
-                        child: AutofillGroup(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                  padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+                  child: AutofillGroup(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (MediaQuery.viewInsetsOf(context).bottom < 80) ...[
+                          Row(
                             children: [
-                              if (api.hasSession) ...[
-                                const Text(
-                                  'Opening your clinic',
-                                  style: TextStyle(
-                                    fontSize: 21,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                const SizedBox(height: 12),
-                                if (probing || busy)
-                                  const LinearProgressIndicator(),
-                              ] else ...[
-                                Text(
-                                  setup
-                                      ? 'Create your account'
-                                      : 'Welcome back',
-                                  style: const TextStyle(
-                                    fontSize: 26,
-                                    fontWeight: FontWeight.w700,
-                                    letterSpacing: -1,
-                                  ),
-                                ),
-                                const SizedBox(height: 5),
-                                Text(
-                                  setup
-                                      ? 'Set up secure access to your clinic.'
-                                      : 'Sign in to manage your patients and follow-ups.',
-                                  style: const TextStyle(
-                                    color: muted,
-                                    fontSize: 14,
-                                  ),
-                                ),
-                                const SizedBox(height: 17),
-                                fieldLabel('Email ID'),
-                                const SizedBox(height: 5),
-                                TextField(
-                                  controller: email,
-                                  keyboardType: TextInputType.emailAddress,
-                                  autocorrect: false,
-                                  textInputAction: TextInputAction.next,
-                                  autofillHints: const [AutofillHints.username],
-                                  decoration: const InputDecoration(
-                                    hintText: 'doctor@clinic.com',
-                                  ),
-                                ),
-                                const SizedBox(height: 13),
-                                SecretField(
-                                  'Password',
-                                  pw,
-                                  create: setup,
-                                  submit: login,
-                                ),
-                              ],
-                              if (error.isNotEmpty)
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 10),
-                                  child: errorBox(error),
-                                ),
-                              if (!online && !busy && error.isNotEmpty)
-                                TextButton.icon(
-                                  onPressed: probe,
-                                  icon: const Icon(Icons.refresh, size: 17),
-                                  label: const Text('Retry connection'),
-                                ),
-                              if (probing && api.origin.startsWith('https://'))
-                                const Padding(
-                                  padding: EdgeInsets.only(top: 10),
-                                  child: Text(
-                                    'The clinic server may take up to 90 seconds to start.',
-                                    style: _hint,
-                                  ),
-                                ),
-                              if (!api.hasSession) ...[
-                                const SizedBox(height: 15),
-                                FilledButton(
-                                  onPressed: busy || probing ? null : login,
-                                  child: Row(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      Flexible(
-                                        child: Text(
-                                          probing
-                                              ? 'Connecting…'
-                                              : setup
-                                              ? 'Create account'
-                                              : 'Sign in',
-                                        ),
-                                      ),
-                                      const SizedBox(width: 10),
-                                      if (busy || probing)
-                                        const SizedBox.square(
-                                          dimension: 18,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2,
-                                          ),
-                                        )
-                                      else
-                                        const Icon(
-                                          Icons.arrow_forward,
-                                          size: 18,
-                                        ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                              const SizedBox(height: 4),
-                              TextButton.icon(
-                                onPressed: busy ? null : configure,
-                                icon: Icon(
-                                  online
-                                      ? Icons.lock_outline
-                                      : Icons.settings_ethernet,
-                                  size: 16,
-                                  color: muted,
-                                ),
-                                label: Text(
-                                  online
-                                      ? 'Secure doctor sign-in · Connection'
-                                      : 'Set up clinic connection',
-                                  style: _hint,
-                                  textAlign: TextAlign.center,
+                              Image.asset(
+                                'assets/niva.png',
+                                width: 32,
+                                height: 32,
+                              ),
+                              const SizedBox(width: 8),
+                              const Text(
+                                'Niva',
+                                style: TextStyle(
+                                  fontSize: 22,
+                                  fontWeight: FontWeight.w700,
+                                  color: heading,
+                                  letterSpacing: -.7,
                                 ),
                               ),
-                              if (!api.origin.startsWith('http://127.0.0.1:'))
-                                Text(
-                                  api.origin,
-                                  style: _hint,
-                                  textAlign: TextAlign.center,
-                                ),
                             ],
                           ),
+                          const SizedBox(height: 20),
+                        ],
+                        if (api.hasSession) ...[
+                          const Text(
+                            'Opening your clinic',
+                            style: TextStyle(
+                              fontSize: 21,
+                              color: heading,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          if (probing || busy) const LinearProgressIndicator(),
+                        ] else ...[
+                          Text(
+                            setup ? 'Create your account' : 'Welcome back',
+                            style: const TextStyle(
+                              fontSize: 24,
+                              fontWeight: FontWeight.w700,
+                              color: heading,
+                              letterSpacing: -.6,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            setup
+                                ? 'Set up secure access to your clinic.'
+                                : 'Sign in to manage your patients and follow-ups.',
+                            style: const TextStyle(color: muted, fontSize: 14),
+                          ),
+                          const SizedBox(height: 16),
+                          fieldLabel('Email ID'),
+                          const SizedBox(height: 4),
+                          TextField(
+                            controller: email,
+                            keyboardType: TextInputType.emailAddress,
+                            autocorrect: false,
+                            textInputAction: TextInputAction.next,
+                            autofillHints: const [AutofillHints.username],
+                            decoration: const InputDecoration(
+                              hintText: 'doctor@clinic.com',
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          SecretField(
+                            'Password',
+                            pw,
+                            create: setup,
+                            submit: login,
+                          ),
+                        ],
+                        if (error.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 10),
+                            child: errorBox(error),
+                          ),
+                        if (!online && !busy && error.isNotEmpty)
+                          TextButton.icon(
+                            onPressed: probe,
+                            icon: const Icon(Icons.refresh, size: 17),
+                            label: const Text('Retry connection'),
+                          ),
+                        if (probing && api.origin.startsWith('https://'))
+                          const Padding(
+                            padding: EdgeInsets.only(top: 10),
+                            child: Text(
+                              'The clinic server may take up to 90 seconds to start.',
+                              style: _hint,
+                            ),
+                          ),
+                        if (!api.hasSession) ...[
+                          const SizedBox(height: 16),
+                          FilledButton(
+                            onPressed: busy || probing ? null : login,
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    probing
+                                        ? 'Connecting…'
+                                        : setup
+                                        ? 'Create account'
+                                        : 'Sign in',
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                if (busy || probing)
+                                  const SizedBox.square(
+                                    dimension: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                else
+                                  const Icon(Icons.arrow_forward, size: 18),
+                              ],
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 4),
+                        TextButton.icon(
+                          onPressed: busy ? null : configure,
+                          icon: Icon(
+                            online
+                                ? Icons.lock_outline
+                                : Icons.settings_ethernet,
+                            size: 16,
+                            color: muted,
+                          ),
+                          label: Text(
+                            online
+                                ? 'Secure doctor sign-in · Connection'
+                                : 'Set up clinic connection',
+                            style: _hint,
+                            textAlign: TextAlign.center,
+                          ),
                         ),
-                      ),
-                    ],
+                        if (!api.origin.startsWith('http://127.0.0.1:'))
+                          Text(
+                            api.origin,
+                            style: _hint,
+                            textAlign: TextAlign.center,
+                          ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -639,8 +603,10 @@ class _AccountState extends State<AccountScreen> {
   Widget heading(IconData icon, String title) => Row(
     children: [
       Icon(icon, size: 18),
-      const SizedBox(width: 7),
-      Text(title, style: Theme.of(context).textTheme.titleMedium),
+      const SizedBox(width: 8),
+      Expanded(
+        child: Text(title, style: Theme.of(context).textTheme.titleMedium),
+      ),
     ],
   );
   @override
@@ -655,7 +621,7 @@ class _AccountState extends State<AccountScreen> {
         replacement != null ||
         name.text != (api.profile['clinicName'] ?? '') ||
         wa.text != (api.profile['whatsappNumber'] ?? '');
-    const gap = SizedBox(height: 10), space = SizedBox(height: 5);
+    const gap = SizedBox(height: 12), space = SizedBox(height: 4);
     return ListView(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 24),
       children: [
@@ -677,6 +643,8 @@ class _AccountState extends State<AccountScreen> {
             children: [
               heading(Icons.business_outlined, 'Clinic details'),
               gap,
+              const Divider(),
+              gap,
               Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
@@ -687,8 +655,8 @@ class _AccountState extends State<AccountScreen> {
                 child: Row(
                   children: [
                     Container(
-                      width: 68,
-                      height: 68,
+                      width: 60,
+                      height: 60,
                       decoration: BoxDecoration(
                         color: Colors.white,
                         border: Border.all(color: line),
@@ -735,7 +703,7 @@ class _AccountState extends State<AccountScreen> {
                                         }),
                                   child: const Text(
                                     'Remove logo',
-                                    style: TextStyle(color: Colors.red),
+                                    style: TextStyle(color: danger),
                                   ),
                                 ),
                             ],
@@ -809,6 +777,8 @@ class _AccountState extends State<AccountScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               heading(Icons.verified_user_outlined, 'Account access'),
+              gap,
+              const Divider(),
               gap,
               fieldLabel('Email ID'),
               space,

@@ -229,7 +229,7 @@ class _ScanState extends State<_ScanReview> {
                 decoration: BoxDecoration(
                   color: Colors.white,
                   shape: BoxShape.circle,
-                  border: Border.all(width: 4, color: green),
+                  border: Border.all(width: 4, color: brandOrange),
                 ),
               ),
             ),
@@ -295,8 +295,8 @@ class _ScanState extends State<_ScanReview> {
                   ),
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      border: Border.all(color: green, width: 2),
-                      color: green.withValues(alpha: .09),
+                      border: Border.all(color: brandOrange, width: 2),
+                      color: brandOrange.withValues(alpha: .09),
                     ),
                   ),
                 ),
@@ -319,7 +319,7 @@ class _ScanState extends State<_ScanReview> {
     child: TextButton(
       style: TextButton.styleFrom(
         padding: const EdgeInsets.symmetric(vertical: 5),
-        backgroundColor: selected ? mint : null,
+        backgroundColor: selected ? accentTint : null,
       ),
       onPressed: _image != null && !_saving ? tap : null,
       child: Column(
@@ -344,7 +344,7 @@ class _ScanState extends State<_ScanReview> {
             ),
             Expanded(
               child: ColoredBox(
-                color: const Color(0xff183331),
+                color: heading,
                 child: SizedBox.expand(child: _view()),
               ),
             ),

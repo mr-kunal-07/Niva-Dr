@@ -87,19 +87,19 @@ class _ReportGalleryState extends State<ReportGallery> {
                   tooltip: 'List view',
                   isSelected: !grid,
                   style: IconButton.styleFrom(
-                    backgroundColor: !grid ? mint : null,
+                    backgroundColor: !grid ? accentTint : null,
                   ),
                   onPressed: () => setState(() => grid = false),
-                  icon: const Icon(Icons.view_list_outlined, color: green),
+                  icon: const Icon(Icons.view_list_outlined, color: accent),
                 ),
                 IconButton(
                   tooltip: 'Grid view',
                   isSelected: grid,
                   style: IconButton.styleFrom(
-                    backgroundColor: grid ? mint : null,
+                    backgroundColor: grid ? accentTint : null,
                   ),
                   onPressed: () => setState(() => grid = true),
-                  icon: const Icon(Icons.grid_view_outlined, color: green),
+                  icon: const Icon(Icons.grid_view_outlined, color: accent),
                 ),
               ],
             ],
@@ -185,7 +185,7 @@ class _ReportGalleryState extends State<ReportGallery> {
                           ],
                         ),
                       ),
-                      const Icon(Icons.chevron_right, size: 18, color: green),
+                      const Icon(Icons.chevron_right, size: 18, color: accent),
                     ],
                   ),
                 ),
@@ -204,12 +204,12 @@ Widget _fileIcon(bool pdf) => Container(
   width: 40,
   height: 44,
   decoration: BoxDecoration(
-    color: pdf ? const Color(0xfffcf0ed) : mint,
+    color: pdf ? dangerTint : accentTint,
     borderRadius: BorderRadius.circular(8),
   ),
   child: Icon(
     pdf ? Icons.picture_as_pdf_outlined : Icons.image_outlined,
-    color: pdf ? _red : green,
+    color: pdf ? _red : accent,
   ),
 );
 
@@ -229,7 +229,7 @@ class _ThumbState extends State<_Thumb> {
     height: 120,
     clipBehavior: Clip.antiAlias,
     decoration: BoxDecoration(
-      color: widget.file.pdf ? const Color(0xfffcf0ed) : paper,
+      color: widget.file.pdf ? dangerTint : paper,
       borderRadius: BorderRadius.circular(8),
     ),
     child: data == null
@@ -241,7 +241,7 @@ class _ThumbState extends State<_Thumb> {
                 return const Center(child: Text('No preview', style: _small));
               if (!snap.hasData)
                 return const Center(
-                  child: Icon(Icons.image_outlined, color: green),
+                  child: Icon(Icons.image_outlined, color: accent),
                 );
               return _ImagePreview(bytes: snap.data!, thumb: true);
             },
@@ -524,7 +524,7 @@ class _ZoomState extends State<_Zoom> {
     children: [
       Expanded(
         child: ColoredBox(
-          color: const Color(0xff183331),
+          color: heading,
           child: InteractiveViewer(
             minScale: 1,
             maxScale: 4,
@@ -551,7 +551,7 @@ class _ZoomState extends State<_Zoom> {
                     onPressed: scale <= 1
                         ? null
                         : () => reset(math.max(1, scale - .5)),
-                    icon: const Icon(Icons.zoom_out, color: green),
+                    icon: const Icon(Icons.zoom_out, color: accent),
                   ),
                   TextButton(
                     onPressed: () => reset(1),
@@ -562,7 +562,7 @@ class _ZoomState extends State<_Zoom> {
                     onPressed: scale >= 4
                         ? null
                         : () => reset(math.min(4, scale + .5)),
-                    icon: const Icon(Icons.zoom_in, color: green),
+                    icon: const Icon(Icons.zoom_in, color: accent),
                   ),
                 ],
               ),

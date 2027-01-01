@@ -401,9 +401,7 @@ class _BookingState extends State<_Booking> {
           spacing: 5,
           children: [
             TextButton.icon(
-              style: TextButton.styleFrom(
-                foregroundColor: const Color(0xffb02f29),
-              ),
+              style: TextButton.styleFrom(foregroundColor: danger),
               onPressed: () => _switch(_Mode.cancel),
               icon: const Icon(Icons.delete_outline, size: 17),
               label: const Text('Cancel appointment'),
@@ -446,11 +444,7 @@ class _BookingState extends State<_Booking> {
         if (canEdit && !_needsPatient)
           Flexible(
             child: FilledButton(
-              style: _mode == _Mode.cancel
-                  ? FilledButton.styleFrom(
-                      backgroundColor: const Color(0xffb02f29),
-                    )
-                  : null,
+              style: _mode == _Mode.cancel ? destructiveAction : null,
               onPressed: _canSave ? _submit : null,
               child: _buttonText(_saving ? 'Saving…' : title),
             ),
@@ -525,7 +519,7 @@ class _FindPatientState extends State<_FindPatient> {
         decoration: const InputDecoration(
           prefixIcon: Icon(Icons.search, size: 19),
           counterText: '',
-          hintText: 'Search name, mobile or patient ID',
+          hintText: 'Name, mobile or ID',
         ),
       ),
       if (_error.isNotEmpty)

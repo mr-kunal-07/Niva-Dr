@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:niva_clinic/core.dart';
 import 'package:niva_clinic/followups.dart';
+import 'package:niva_clinic/main.dart' show buildTheme;
 import 'package:niva_clinic/patients.dart';
 import 'package:niva_clinic/patient_rules.dart';
 
@@ -147,6 +148,7 @@ Future<_Clinic> _launch(
   });
   await t.pumpWidget(
     MaterialApp(
+      theme: buildTheme(),
       home: Scaffold(body: screen),
       onGenerateRoute: (s) {
         db.routes.add(s.name!);

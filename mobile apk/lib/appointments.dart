@@ -355,7 +355,8 @@ class _AppointmentsScreenState extends State<AppointmentsScreen>
                   style: TextStyle(
                     fontWeight: FontWeight.w700,
                     fontSize: 20,
-                    color: ink,
+                    color: heading,
+                    letterSpacing: -.5,
                   ),
                 ),
               ),
@@ -390,7 +391,7 @@ class _AppointmentsScreenState extends State<AppointmentsScreen>
           if (_opening) _waiting,
           if (_identityError.isNotEmpty) _retry(_identityError, _openPatient),
           if (_settingsError.isNotEmpty) _retry(_settingsError, _loadSettings),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           GestureDetector(
             onHorizontalDragEnd: (e) {
               final speed = e.primaryVelocity ?? 0;
@@ -398,11 +399,11 @@ class _AppointmentsScreenState extends State<AppointmentsScreen>
             },
             child: panel(
               padding: EdgeInsets.symmetric(
-                horizontal: small ? 9 : 12,
-                vertical: 10,
+                horizontal: small ? 8 : 12,
+                vertical: 8,
               ),
               child: Column(
-                spacing: 9,
+                spacing: 8,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Row(
@@ -505,7 +506,7 @@ class _AppointmentsScreenState extends State<AppointmentsScreen>
                         const Icon(
                           Icons.calendar_month_outlined,
                           size: 18,
-                          color: green,
+                          color: accent,
                         ),
                         const SizedBox(width: 6),
                         Expanded(
@@ -619,9 +620,9 @@ class _AppointmentsScreenState extends State<AppointmentsScreen>
     final closed = _closed(value);
     final active = selected && day;
     final color = active
-        ? Colors.white
+        ? onOrange
         : selected
-        ? green
+        ? accent
         : closed && !day
         ? muted
         : ink;
@@ -636,9 +637,9 @@ class _AppointmentsScreenState extends State<AppointmentsScreen>
       onTap: enabled ? () => _choose(value) : null,
       child: Material(
         color: active
-            ? green
+            ? brandOrange
             : selected
-            ? mint
+            ? accentTint
             : closed && !day
             ? paper
             : Colors.white,
@@ -646,7 +647,7 @@ class _AppointmentsScreenState extends State<AppointmentsScreen>
           borderRadius: _radius,
           side: BorderSide(
             color: selected
-                ? green
+                ? brandOrange
                 : now && !day
                 ? line
                 : day
@@ -658,7 +659,7 @@ class _AppointmentsScreenState extends State<AppointmentsScreen>
           borderRadius: _radius,
           onTap: enabled ? () => _choose(value) : null,
           child: Container(
-            constraints: BoxConstraints(minHeight: day ? 56 : 52),
+            constraints: BoxConstraints(minHeight: day ? 52 : 48),
             alignment: Alignment.center,
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -669,12 +670,12 @@ class _AppointmentsScreenState extends State<AppointmentsScreen>
                     _dayName(value).substring(0, 3),
                     style: TextStyle(
                       fontSize: 11,
-                      color: active ? Colors.white : muted,
+                      color: active ? onOrange : muted,
                     ),
                   ),
                 Container(
                   decoration: BoxDecoration(
-                    color: now && !day ? green : null,
+                    color: now && !day ? brandOrange : null,
                     borderRadius: _radius,
                   ),
                   padding: const EdgeInsets.symmetric(
@@ -686,14 +687,14 @@ class _AppointmentsScreenState extends State<AppointmentsScreen>
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
-                      color: now && !day ? Colors.white : color,
+                      color: now && !day ? onOrange : color,
                     ),
                   ),
                 ),
                 if (!day && count > 0)
                   Text(
                     '$count',
-                    style: const TextStyle(color: green, fontSize: 11),
+                    style: const TextStyle(color: accent, fontSize: 11),
                   ),
               ],
             ),
@@ -740,7 +741,7 @@ class _AppointmentsScreenState extends State<AppointmentsScreen>
         InkWell(
           onTap: _changing.isNotEmpty ? null : () => _book(item: a),
           child: Padding(
-            padding: const EdgeInsets.only(top: 10, bottom: 6),
+            padding: const EdgeInsets.only(top: 8, bottom: 4),
             child: Row(
               children: [
                 SizedBox(

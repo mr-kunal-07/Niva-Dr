@@ -133,9 +133,9 @@ class _SlotsState extends State<_Slots> {
         onPressed: () => widget.choose(slot),
         style: OutlinedButton.styleFrom(
           padding: const EdgeInsets.symmetric(horizontal: 3),
-          backgroundColor: checked ? mint : null,
-          foregroundColor: checked ? green : ink,
-          side: BorderSide(color: checked ? green : line),
+          backgroundColor: checked ? accentTint : null,
+          foregroundColor: checked ? accent : ink,
+          side: BorderSide(color: checked ? accent : line),
         ),
         child: _buttonText(appointmentTime(slot)),
       ),
@@ -221,7 +221,7 @@ class _PublicBookingScreenState extends State<PublicBookingScreen> {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 540),
               child: SingleChildScrollView(
-                padding: const EdgeInsets.all(14),
+                padding: const EdgeInsets.all(12),
                 keyboardDismissBehavior:
                     ScrollViewKeyboardDismissBehavior.onDrag,
                 child: panel(
@@ -230,7 +230,7 @@ class _PublicBookingScreenState extends State<PublicBookingScreen> {
                     child: AbsorbPointer(
                       absorbing: _saving,
                       child: Column(
-                        spacing: 10,
+                        spacing: 8,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           Row(
@@ -238,7 +238,7 @@ class _PublicBookingScreenState extends State<PublicBookingScreen> {
                             children: [
                               const Icon(
                                 Icons.calendar_month_outlined,
-                                color: green,
+                                color: accent,
                               ),
                               Expanded(
                                 child: Text(

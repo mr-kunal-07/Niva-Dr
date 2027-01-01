@@ -93,15 +93,15 @@ class _PatientsState extends State<PatientsScreen> {
     return patientColumn([
       patientLine,
       Padding(
-        padding: const EdgeInsets.only(top: 10),
+        padding: const EdgeInsets.only(top: 8),
         child: InkWell(
           onTap: () => _open('/patients/$id'),
           child: Row(
             children: [
               Expanded(
-                child: patientIdentity(p, avatarSize: 42, details: label),
+                child: patientIdentity(p, avatarSize: 40, details: label),
               ),
-              const Icon(Icons.chevron_right, size: 18, color: ink),
+              const Icon(Icons.chevron_right, size: 18, color: muted),
             ],
           ),
         ),
@@ -121,6 +121,7 @@ class _PatientsState extends State<PatientsScreen> {
               'Call $name',
               Icons.phone_outlined,
               () => external('tel:${p['phone']}'),
+              color: ink,
             ),
             patientIcon(
               'WhatsApp $name',
@@ -128,6 +129,7 @@ class _PatientsState extends State<PatientsScreen> {
               () => external(
                 'https://wa.me/${p['phone'].toString().replaceAll(RegExp(r'\D'), '')}',
               ),
+              color: success,
             ),
             patientIcon(
               'Record visit for $name',
@@ -193,7 +195,7 @@ class _PatientsState extends State<PatientsScreen> {
               color: paper,
               padding: const EdgeInsets.symmetric(horizontal: 12),
               child: Container(
-                padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+                padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
                 decoration: const BoxDecoration(
                   color: Colors.white,
                   border: Border(
@@ -205,16 +207,10 @@ class _PatientsState extends State<PatientsScreen> {
                 ),
                 child: patientColumn([
                   patientSearch(search, (_) => _change(debounce: true)),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: SizedBox(
-                      width: 148,
-                      child: patientSegments(
-                        const ['Active', 'Archived'],
-                        archived ? 1 : 0,
-                        (i) => _change(archive: i == 1),
-                      ),
-                    ),
+                  clinicTabs(
+                    const ['Active', 'Archived'],
+                    archived ? 1 : 0,
+                    (i) => _change(archive: i == 1),
                   ),
                 ], gap: 6),
               ),

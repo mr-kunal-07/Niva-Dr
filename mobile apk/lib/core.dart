@@ -7,13 +7,28 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 typedef Json = Map<String, dynamic>;
-const green = Color(0xff086859),
-    ink = Color(0xff163732),
-    muted = Color(0xff58756e),
-    paper = Color(0xfff5f9f8),
-    line = Color(0xffd7e4df),
-    mint = Color(0xffe2f5ee);
+// Use dark foregrounds for both the bright action fill and light surfaces.
+const brandOrange = Color(0xfff97316),
+    onOrange = Color(0xff15191f),
+    accent = Color(0xffb84408),
+    accentTint = Color(0xfffff7ed),
+    heading = Color(0xff111827),
+    ink = Color(0xff1f2937),
+    muted = Color(0xff5b6474),
+    paper = Color(0xfff9fafb),
+    line = Color(0xffe5e7eb),
+    stroke = Color(0xffd1d5db),
+    layer = Color(0xfff3f4f6),
+    danger = Color(0xffb02f29),
+    dangerTint = Color(0xfffef1ef),
+    success = Color(0xff157148),
+    successTint = Color(0xffe6f6ed);
 const corners = BorderRadius.all(Radius.circular(8));
+const selectionText = TextStyle(fontFamily: 'Inter', fontSize: 14, color: ink);
+final destructiveAction = FilledButton.styleFrom(
+  backgroundColor: danger,
+  foregroundColor: Colors.white,
+);
 final messenger = GlobalKey<ScaffoldMessengerState>();
 final navigator = GlobalKey<NavigatorState>();
 final profileChanged = ValueNotifier<int>(0);
@@ -515,6 +530,71 @@ Widget panel({required Widget child, EdgeInsetsGeometry? padding}) => Container(
   ),
   child: child,
 );
+// Shared, flat tabs for time ranges, patient sections and follow-ups.
+Widget clinicTabs(
+  List<String> labels,
+  int selected,
+  ValueChanged<int> change, {
+  Widget Function(int index)? badge,
+  bool compact = false,
+}) => Material(
+  color: Colors.white,
+  shape: const RoundedRectangleBorder(
+    borderRadius: corners,
+    side: BorderSide(color: line),
+  ),
+  clipBehavior: Clip.antiAlias,
+  child: Row(
+    children: [
+      for (final (index, label) in labels.indexed)
+        Expanded(
+          flex: compact && label.length > 4 ? 5 : 4,
+          child: Semantics(
+            button: true,
+            selected: index == selected,
+            child: Ink(
+              decoration: BoxDecoration(
+                color: index == selected ? accentTint : Colors.white,
+                border: Border(
+                  bottom: BorderSide(
+                    color: index == selected ? brandOrange : Colors.transparent,
+                    width: 2,
+                  ),
+                ),
+              ),
+              child: InkWell(
+                onTap: () => change(index),
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 44),
+                  alignment: Alignment.center,
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: 4,
+                      children: [
+                        Text(
+                          label,
+                          style: TextStyle(
+                            color: index == selected ? accent : muted,
+                            fontSize: compact ? 12 : 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        if (badge != null) badge(index),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+    ],
+  ),
+);
+
 Widget fieldLabel(String label) => Text(
   label,
   style: const TextStyle(fontSize: 13, color: ink, fontWeight: FontWeight.w600),
@@ -531,14 +611,21 @@ Widget emptyState(
     children: [
       Container(
         padding: const EdgeInsets.all(11),
-        decoration: const BoxDecoration(color: mint, borderRadius: corners),
-        child: Icon(icon, color: green, size: 26),
+        decoration: const BoxDecoration(
+          color: accentTint,
+          borderRadius: corners,
+        ),
+        child: Icon(icon, color: accent, size: 26),
       ),
       const SizedBox(height: 10),
       Text(
         title,
         textAlign: TextAlign.center,
-        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+        style: const TextStyle(
+          fontSize: 16,
+          fontWeight: FontWeight.w600,
+          color: heading,
+        ),
       ),
       const SizedBox(height: 5),
       Text(
@@ -556,18 +643,15 @@ Widget errorBox(String message) => message.isEmpty
     : Container(
         padding: const EdgeInsets.all(11),
         decoration: const BoxDecoration(
-          color: Color(0xfffef1ef),
+          color: dangerTint,
           borderRadius: corners,
         ),
         child: Row(
           children: [
-            const Icon(Icons.error_outline, color: Colors.red, size: 18),
+            const Icon(Icons.error_outline, color: danger, size: 18),
             const SizedBox(width: 8),
             Expanded(
-              child: Text(
-                message,
-                style: const TextStyle(color: Color(0xff982f25)),
-              ),
+              child: Text(message, style: const TextStyle(color: danger)),
             ),
           ],
         ),
@@ -609,7 +693,7 @@ class _PhotoState extends State<_Photo> {
         initials,
         style: TextStyle(
           color: const [
-            green,
+            accent,
             Color(0xff4c4691),
             Color(0xff2363a5),
             Color(0xff915726),
@@ -625,7 +709,7 @@ class _PhotoState extends State<_Photo> {
         width: widget.size,
         height: widget.size,
         color: const [
-          mint,
+          accentTint,
           Color(0xffedebff),
           Color(0xffe2efff),
           Color(0xffffefdc),
@@ -670,6 +754,7 @@ Future<T?> sheet<T>(BuildContext context, String title, Widget child) =>
                         title,
                         style: const TextStyle(
                           fontWeight: FontWeight.w700,
+                          color: heading,
                           fontSize: 17,
                         ),
                       ),
@@ -712,11 +797,7 @@ Future<bool> confirm(
             child: const Text('Cancel'),
           ),
           FilledButton(
-            style: danger
-                ? FilledButton.styleFrom(
-                    backgroundColor: const Color(0xffb32c27),
-                  )
-                : null,
+            style: danger ? destructiveAction : null,
             onPressed: () => Navigator.pop(ctx, true),
             child: Text(action),
           ),
@@ -837,7 +918,7 @@ class _DateFieldState extends State<_DateField> {
     children: [
       if (widget.label.isNotEmpty)
         Padding(
-          padding: const EdgeInsets.only(bottom: 5),
+          padding: const EdgeInsets.only(bottom: 4),
           child: fieldLabel(widget.label),
         ),
       TextFormField(

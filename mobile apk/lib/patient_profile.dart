@@ -334,7 +334,7 @@ class _PatientProfileState extends State<PatientScreen> {
     Widget detail(IconData icon, String text) => Row(
       spacing: 8,
       children: [
-        Icon(icon, color: green, size: 18),
+        Icon(icon, color: accent, size: 18),
         Expanded(child: Text(text, style: patientSubtle)),
       ],
     );
@@ -350,7 +350,7 @@ class _PatientProfileState extends State<PatientScreen> {
           const Row(
             spacing: 8,
             children: [
-              Icon(Icons.person_outline, color: green, size: 19),
+              Icon(Icons.person_outline, color: accent, size: 19),
               Expanded(child: Text('Patient details', style: patientHeading)),
             ],
           ),
@@ -458,12 +458,12 @@ class _PatientProfileState extends State<PatientScreen> {
       Row(
         spacing: 7,
         children: [
-          const Icon(Icons.history, color: green, size: 19),
+          const Icon(Icons.history, color: accent, size: 19),
           const Expanded(child: Text('Visit history', style: patientHeading)),
           Container(
             padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 8),
             decoration: BoxDecoration(
-              color: mint,
+              color: accentTint,
               borderRadius: BorderRadius.circular(8),
             ),
             child: Text('${visits.length}', style: patientSmall),
@@ -528,8 +528,8 @@ class _PatientProfileState extends State<PatientScreen> {
                     PinnedHeaderSliver(
                       child: Container(
                         color: paper,
-                        padding: const EdgeInsets.fromLTRB(12, 2, 12, 10),
-                        child: patientSegments(
+                        padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                        child: clinicTabs(
                           const ['Visits', 'Details', 'Reports', 'Payments'],
                           tab,
                           _changeTab,
@@ -554,10 +554,10 @@ class _PatientProfileState extends State<PatientScreen> {
           ),
           if (!archived)
             Container(
-              padding: const EdgeInsets.fromLTRB(12, 7, 12, 7),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               width: double.infinity,
               decoration: const BoxDecoration(
-                color: paper,
+                color: Colors.white,
                 border: Border(top: BorderSide(color: line)),
               ),
               child: patientButton(

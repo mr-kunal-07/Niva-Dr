@@ -79,30 +79,30 @@ class AppointmentBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (tone, tint) = switch (status) {
-      'scheduled' => (0xff835d0a, 0xfffff5d7),
-      'checked_in' => (0xff1750a0, 0xffe7f2ff),
-      'waiting' => (0xffa24b0c, 0xffffecdc),
-      'in_consultation' => (0xff7646a8, 0xfff3eaff),
-      'completed' => (0xff156646, 0xffe2f8eb),
-      'cancelled' => (0xffa23731, 0xffffebea),
-      _ => (0xff56625f, 0xffeef1f1),
+      'scheduled' => (const Color(0xff835d0a), const Color(0xfffff5d7)),
+      'checked_in' => (const Color(0xff1750a0), const Color(0xffe7f2ff)),
+      'waiting' => (accent, accentTint),
+      'in_consultation' => (const Color(0xff7646a8), const Color(0xfff3eaff)),
+      'completed' => (success, successTint),
+      'cancelled' => (danger, dangerTint),
+      _ => (muted, layer),
     };
     return Container(
       decoration: BoxDecoration(
-        color: Color(tint),
+        color: tint,
         borderRadius: BorderRadius.circular(8),
       ),
-      padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 8),
+      padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.circle, size: 7, color: Color(tone)),
+          Icon(Icons.circle, size: 7, color: tone),
           const SizedBox(width: 5),
           Flexible(
             child: Text(
               statusLabels[status] ?? status,
               style: TextStyle(
-                color: Color(tone),
+                color: tone,
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
               ),
@@ -121,12 +121,12 @@ const _strong = TextStyle(
 );
 const _heading = TextStyle(
   fontWeight: FontWeight.w700,
-  color: ink,
+  color: heading,
   fontSize: 16,
 );
 const _detail = TextStyle(fontSize: 12, color: muted, height: 1.4);
 const _divider = Divider(color: line, height: 1);
-const _radius = BorderRadius.all(Radius.circular(8));
+const _radius = corners;
 Widget _buttonText(String label) =>
     FittedBox(fit: BoxFit.scaleDown, child: Text(label, maxLines: 1));
 
@@ -135,51 +135,11 @@ Widget _segments(
   String current,
   ValueChanged<String> select,
 ) {
-  return Container(
-    padding: const EdgeInsets.all(3),
-    decoration: BoxDecoration(
-      borderRadius: _radius,
-      color: const Color(0xffeaf1ee),
-      border: Border.all(color: line),
-    ),
-    child: Row(
-      children: [
-        for (final label in labels)
-          Expanded(
-            flex: label.length > 4 ? 5 : 4,
-            child: Semantics(
-              selected: current == label,
-              button: true,
-              child: Material(
-                color: current == label ? Colors.white : Colors.transparent,
-                shadowColor: Colors.black12,
-                elevation: current == label ? 2 : 0,
-                borderRadius: _radius,
-                child: InkWell(
-                  borderRadius: _radius,
-                  onTap: () => select(label),
-                  child: Container(
-                    alignment: Alignment.center,
-                    constraints: const BoxConstraints(minHeight: 38),
-                    padding: const EdgeInsets.symmetric(horizontal: 3),
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        label,
-                        style: TextStyle(
-                          fontWeight: FontWeight.w500,
-                          color: current == label ? green : muted,
-                          fontSize: 12,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-      ],
-    ),
+  return clinicTabs(
+    labels,
+    labels.indexOf(current),
+    (index) => select(labels[index]),
+    compact: true,
   );
 }
 
@@ -192,7 +152,8 @@ Widget _statusFilter(
     key: ValueKey(status),
     initialValue: status,
     isExpanded: true,
-    style: const TextStyle(fontSize: 14, color: ink),
+    style: selectionText,
+    borderRadius: corners,
     decoration: const InputDecoration(
       contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 10),
       isDense: true,
@@ -392,11 +353,11 @@ Widget _confirmed(Json item) {
   final walkIn = item['source'] == 'walk_in';
   return Container(
     padding: const EdgeInsets.all(12),
-    decoration: const BoxDecoration(color: mint, borderRadius: _radius),
+    decoration: const BoxDecoration(color: successTint, borderRadius: _radius),
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Icon(Icons.check_circle_outline, color: green),
+        const Icon(Icons.check_circle_outline, color: success),
         const SizedBox(width: 8),
         Expanded(
           child: Column(

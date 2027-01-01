@@ -15,7 +15,7 @@ class _ShareLinkState extends State<_ShareLink> {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     spacing: 6,
     children: [
-      SelectableText(_url, style: const TextStyle(fontSize: 13, color: green)),
+      SelectableText(_url, style: const TextStyle(fontSize: 13, color: accent)),
       Wrap(
         spacing: 6,
         runSpacing: 5,
@@ -201,7 +201,7 @@ class _AvailabilityState extends State<_Availability> {
           Checkbox(
             value: state,
             onChanged: (value) => change(value == true),
-            activeColor: green,
+            activeColor: accent,
             visualDensity: VisualDensity.compact,
           ),
           Expanded(child: Text(label, style: _strong.copyWith(fontSize: 13))),
@@ -345,7 +345,7 @@ class _AvailabilityState extends State<_Availability> {
                 const Expanded(child: Text('Doctor hours', style: _strong)),
                 Icon(
                   _doctorExpanded ? Icons.expand_less : Icons.expand_more,
-                  color: green,
+                  color: accent,
                 ),
               ],
             ),
@@ -421,9 +421,7 @@ class _AvailabilityState extends State<_Availability> {
             _ShareLink(_model['token']),
             TextButton.icon(
               onPressed: () => _edit(() => _rotate = true),
-              style: TextButton.styleFrom(
-                foregroundColor: const Color(0xffb02f29),
-              ),
+              style: TextButton.styleFrom(foregroundColor: danger),
               icon: const Icon(Icons.refresh, size: 17),
               label: const Text('Replace booking link'),
             ),
