@@ -14,5 +14,9 @@
   "hi": {
     "name": "hi-mr-ur.tzf.gz",
     "hash": "e3e961db0dfb0fc7508b70015280a1e7aae97d5a458840ca08b7d475e59a94ed"
+  },
+  "fast": {
+    "name": "tinyasr-relaxed.wasm",
+    "hash": "02f5b68c069a71596817992adfdfeb1657e979b39fdb9463c48ecbef7acf1e1d"
   }
 }

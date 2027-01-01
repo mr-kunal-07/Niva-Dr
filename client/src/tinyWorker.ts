@@ -64,9 +64,20 @@ function read(ptr: number) {
   const bytes = new Uint8Array(api.memory.buffer);
   return decoder.decode(bytes.subarray(ptr, bytes.indexOf(0, ptr)));
 }
+// Prefer the upstream relaxed-SIMD kernels. Older browsers can still run
+// the standard build. Both binaries have their own pinned digest.
+async function engineBinary() {
+  try {
+    const fast = await asset(assets.fast);
+    if (WebAssembly.validate(fast)) return fast;
+  } catch {
+    // Offline browsers may already have only the baseline binary cached.
+  }
+  return asset(assets.wasm);
+}
 async function load(language: "en" | "hi") {
   const [binary, weights, vad] = await Promise.all([
-    asset(assets.wasm),
+    engineBinary(),
     asset(assets[language]),
     asset(assets.vad),
   ]);

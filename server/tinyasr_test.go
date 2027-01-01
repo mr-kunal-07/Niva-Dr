@@ -20,6 +20,7 @@ func TestTinyASRStaticPolicy(t *testing.T) {
 		{"assets/index-123.js", false, false},
 		{"tinyasr/microphone.js", false, false},
 		{"tinyasr/tinyasr.wasm", true, false},
+		{"tinyasr/tinyasr-relaxed.wasm", true, false},
 		{"tinyasr/en-ru-uk.tzf.gz", true, false},
 		{"tinyasr/hi-mr-ur.tzf.gz", true, false},
 		{"tinyasr/silero_vad.onnx.gz", true, false},

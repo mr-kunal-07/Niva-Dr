@@ -111,7 +111,7 @@ func (a *app) handler(dir string) http.Handler {
 			w.Header().Set("Content-Security-Policy", "default-src 'none'; connect-src 'self'; script-src 'self' 'wasm-unsafe-eval'")
 		}
 		switch path {
-		case "/tinyasr/en-ru-uk.tzf.gz", "/tinyasr/hi-mr-ur.tzf.gz", "/tinyasr/silero_vad.onnx.gz", "/tinyasr/tinyasr.wasm":
+		case "/tinyasr/en-ru-uk.tzf.gz", "/tinyasr/hi-mr-ur.tzf.gz", "/tinyasr/silero_vad.onnx.gz", "/tinyasr/tinyasr.wasm", "/tinyasr/tinyasr-relaxed.wasm":
 			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(3 * time.Minute))
 			// The compressed file itself is hashed, then decompressed by the worker.
 			w.Header().Set("Content-Type", "application/octet-stream")

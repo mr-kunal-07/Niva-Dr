@@ -38,7 +38,7 @@ test.use({
 async function visit(page: Page, scenario = "ok") {
   const uploads: string[] = [],
     drafts: string[] = [];
-  if (scenario !== "real" && scenario !== "corrupt")
+  if (scenario !== "real" && scenario !== "corrupt" && scenario !== "baseline")
     await page.addInitScript((kind) => {
       const w = window as any;
       class StubWorker {
@@ -107,6 +107,8 @@ async function visit(page: Page, scenario = "ok") {
         },
       });
     if (/^\/tinyasr\/[\w.-]+$/.test(path)) {
+      if (scenario === "baseline" && path.endsWith("-relaxed.wasm"))
+        return route.fulfill({ body: "invalid binary" });
       if (scenario === "corrupt" && path.endsWith(".gz"))
         return route.fulfill({ body: "invalid" });
       return route.fulfill({
@@ -196,6 +198,17 @@ test("TinyASR loads both verified models with no provider or clinic call", async
   ).toBeVisible({ timeout: 15000 });
   await expect(notes).toHaveValue("Existing entry");
   await page.evaluate(() => (window as any).silentContext.close());
+  expect(uploads).toEqual([]);
+});
+
+test("The standard engine still loads when the optimized binary fails validation", async ({
+  page,
+}) => {
+  test.setTimeout(45000);
+  const { uploads } = await visit(page, "baseline");
+  await expect(page.getByText(/TinyASR runs on this device/)).toBeVisible({
+    timeout: 35000,
+  });
   expect(uploads).toEqual([]);
 });
 
