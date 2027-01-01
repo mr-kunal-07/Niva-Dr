@@ -17,7 +17,7 @@ export function downloadFile(blob: Blob, name: string) {
 }
 
 // Render locally so browser text shaping and installed fonts work for Hindi and mixed scripts.
-export async function generatePrescription(
+export async function prescriptionFile(
   p: Patient,
   v: Visit,
   clinic: ClinicProfile,
@@ -129,8 +129,8 @@ export async function generatePrescription(
     y += 46;
   }
   await finish();
-  downloadFile(
-    new Blob([new Uint8Array(await pdf.save())], { type: "application/pdf" }),
+  return new File(
+    [new Uint8Array(await pdf.save())],
     "Prescription-" +
       patientID(p.number) +
       "-" +
@@ -138,5 +138,15 @@ export async function generatePrescription(
       "-v" +
       v.version +
       ".pdf",
+    { type: "application/pdf" },
   );
+}
+
+export async function generatePrescription(
+  p: Patient,
+  v: Visit,
+  clinic: ClinicProfile,
+) {
+  const file = await prescriptionFile(p, v, clinic);
+  downloadFile(file, file.name);
 }

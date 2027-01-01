@@ -7,6 +7,8 @@ import {
 import { createPortal, flushSync } from "react-dom";
 import { useState, useRef, useEffect, type FormEvent } from "react";
 import {
+  AudioLines,
+  MessageCircle,
   Check,
   ChevronDown,
   Trash2,
@@ -32,6 +34,8 @@ import {
   type Patient,
   type ClinicProfile,
 } from "./api";
+import { Conversation } from "./Conversation";
+import { PrescriptionSheet } from "./PrescriptionSheet";
 import { Modal, Loading, ErrorBox } from "./ui";
 import { DateField } from "./DateField";
 import { VisitMic, useVisitVoice } from "./VisitMic";
@@ -152,7 +156,10 @@ function Editor({
     "consultation-tools",
   );
   const [language, setLanguage] = useState("en");
-  const voice = useVisitVoice(language);
+  const [conversation, record] = useState(false);
+  const [applied, markApplied] = useState(false);
+  const [saved, showPrescription] = useState<Visit>();
+  const voice = useVisitVoice(language, conversation || !!saved);
   const [fields, set] = useState<Fields>(() =>
     draft.version ? draft.fields : fresh(editing),
   );
@@ -265,7 +272,7 @@ function Editor({
   }, [files, voice.pending]);
   const mic = {
     voice,
-    locked: busy || voice.capturing,
+    locked: busy || voice.capturing || conversation,
     language,
     onText: (key: string, value: string) =>
       set((old) => ({ ...old, [key]: value })),
@@ -334,7 +341,7 @@ function Editor({
   }
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (busy || voice.pending || discarding) return;
+    if (busy || voice.pending || discarding || conversation || saved) return;
     const invalid = invalidReports(files);
     if (invalid) {
       expand("reports");
@@ -354,16 +361,27 @@ function Editor({
     save(async () => {
       await persist(fields);
       const attachments = await Promise.all(files.map(readUpload));
-      await api(
+      const visit = await api<Visit>(
         path + "/visits" + (editing ? "/" + editing.id : ""),
         { ...fields, draftVersion: version.current, attachments },
         editing ? "PUT" : "POST",
       );
       dirty.current = false;
-      done(offer && fields.followUp >= today() ? fields.followUp : "");
+      if (applied && visit.treatment.trim()) showPrescription(visit);
+      else done(offer && fields.followUp >= today() ? fields.followUp : "");
       notify(editing ? "Visit corrected" : "Visit recorded");
     });
   }
+  if (saved)
+    return (
+      <PrescriptionSheet
+        p={p}
+        v={saved}
+        close={() =>
+          done(offer && saved.followUp >= today() ? saved.followUp : "")
+        }
+      />
+    );
   const template = tools.data;
   const amount = Number(fields.amountPaid);
   const reminderOffer = fields.followUp >= today() && (
@@ -444,6 +462,15 @@ function Editor({
               )}
             </small>
           </div>
+          <button
+            type="button"
+            className="secondary conversation-entry"
+            disabled={busy || voice.pending || discarding}
+            onClick={() => record(true)}
+          >
+            <AudioLines />
+            Record conversation
+          </button>
           <ErrorBox error={failure} />
           {p.allergies && (
             <div className="notice">Allergies · {p.allergies}</div>
@@ -789,6 +816,21 @@ function Editor({
           </div>
         )}
       </form>
+      {conversation && (
+        <Conversation
+          patient={p}
+          language={language}
+          existing={fields}
+          close={() => record(false)}
+          apply={(sections) => {
+            set((prev) => ({ ...prev, ...sections }));
+            markApplied(true);
+            record(false);
+            setError("");
+            notify("Reviewed text applied. Check the visit before saving.");
+          }}
+        />
+      )}
     </Modal>
   );
 }
@@ -864,6 +906,7 @@ export function HistoryItem({
   const mobile = useMobile();
   const [actions, openActions] = useState(false);
   const [history, show] = useState(false);
+  const [sheet, showSheet] = useState(false);
   const [print, prepare] = useState<ClinicProfile>();
   const { busy, error, save } = useSave();
   const path = "patients/" + p.id + "/visits/" + v.id;
@@ -992,6 +1035,17 @@ export function HistoryItem({
             Prescription PDF
           </button>
         )}
+        {v.treatment && (
+          <button
+            className="link"
+            disabled={busy}
+            type="button"
+            onClick={() => showSheet(true)}
+          >
+            <MessageCircle />
+            Share on WhatsApp
+          </button>
+        )}
         {mobile ? (
           <button
             className="icon"
@@ -1015,6 +1069,9 @@ export function HistoryItem({
             {remove}
           </div>
         </Modal>
+      )}
+      {sheet && (
+        <PrescriptionSheet p={p} v={v} close={() => showSheet(false)} />
       )}
       {history && <Versions path={path} close={() => show(false)} />}
       {print &&

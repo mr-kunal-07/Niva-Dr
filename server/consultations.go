@@ -13,6 +13,8 @@ import (
 
 func (a *app) registerConsultations(mux *http.ServeMux) {
 	for pattern, fn := range map[string]http.HandlerFunc{
+		"GET /api/consultation-assistant":                          a.consultationAssistant,
+		"POST /api/consultation-assistant":                         a.consultationAssistant,
 		"PUT /api/patients/{id}/visits/{visit}":                    a.addVisit,
 		"GET /api/patients/{id}/visits/{visit}/revisions":          a.visitRevisions,
 		"GET /api/patients/{id}/visits/{visit}/attachments/{file}": a.visitFile,

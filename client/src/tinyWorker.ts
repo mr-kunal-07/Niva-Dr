@@ -13,6 +13,7 @@ let model = 0,
   session = 0,
   active = 0;
 let committed: Word[] = [];
+let conversation = false;
 // Reject digital silence and a constant DC offset even if the decoder guesses
 // words. Match Android's minimum of four active 20 ms frames above -60 dBFS.
 let activeFrames = 0;
@@ -29,7 +30,16 @@ function measure(samples: Float32Array) {
 }
 function sentence(words: Word[]) {
   return words
-    .map((w, i) => (i && !w.join ? " " : "") + w.text)
+    .map((w, i) => {
+      if (!i || w.join) return w.text;
+      // Do not split common prescription abbreviations from what follows.
+      const prior = words[i - 1].text;
+      const lineBreak =
+        conversation &&
+        /[.!?।]$/.test(prior) &&
+        !/(?:dr|tab|cap|inj|syp)\.$/i.test(prior);
+      return (lineBreak ? "\n" : " ") + w.text;
+    })
     .join("")
     .trim();
 }
@@ -108,13 +118,17 @@ type EventWords = { type: string; words: Word[]; open: Word[]; tail: Word[] };
 function events(ptr: number) {
   const list: EventWords[] = JSON.parse(read(ptr));
   let partial: Word[] | undefined;
+  let changed = false;
   for (const e of list) {
     if (e.type === "commit" || e.type === "replace") {
       if (e.type === "replace") committed = [];
       committed.push(...e.words);
+      changed = true;
       partial = [];
     } else if (e.type === "partial") partial = [...e.open, ...e.tail];
   }
+  if (conversation && changed && activeFrames >= 4)
+    postMessage({ type: "committed", id: active, text: sentence(committed) });
   if (partial && activeFrames >= 4)
     postMessage({
       type: "preview",
@@ -125,6 +139,7 @@ function events(ptr: number) {
 function closeSession() {
   if (session) api.tinyasr_session_free(session);
   session = active = activeFrames = 0;
+  conversation = false;
   committed = [];
 }
 
@@ -147,10 +162,13 @@ self.onmessage = async ({ data }) => {
       );
       if (!session) throw Error("Cannot start");
       active = id;
+      conversation = !!data.conversation;
     } else if (session && id === active) {
       if (type === "audio") {
         const samples: Float32Array = data.samples;
         measure(samples);
+        if (conversation)
+          postMessage({ type: "processed", id, count: samples.length });
         if (!activeFrames) return;
         const p = put(
           new Uint8Array(

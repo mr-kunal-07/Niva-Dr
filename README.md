@@ -20,7 +20,7 @@ From the repository root on Windows, run the following to build a signed release
 & '.\mobile apk\Build APK.ps1'
 ```
 
-The script creates `mobile apk/Niva-Clinic.apk`. For the hosted build, the [Dockerfile](Dockerfile) fetches the [signed Android release](https://github.com/mr-kunal-07/Niva-Dr/releases/tag/v1.0.5) from GitHub and verifies its SHA-256 before packaging it. With each mobile update publish the signed APK first, then update the release URL and digest in the Dockerfile. The public installer contains the HTTPS address and requires clinic sign-in. The signed-in portal serves that file through **Profile → Install APK**. Use **Connection** on the Android sign-in screen to choose USB or your clinic’s HTTPS address.
+The script creates `mobile apk/Niva-Clinic.apk`. For the hosted build, the [Dockerfile](Dockerfile) fetches the [signed Android release](https://github.com/mr-kunal-07/Niva-Dr/releases/tag/v1.0.6) from GitHub and verifies its SHA-256 before packaging it. With each mobile update publish the signed APK first, then update the release URL and digest in the Dockerfile. The public installer contains the HTTPS address and requires clinic sign-in. The signed-in portal serves that file through **Profile → Install APK**. Use **Connection** on the Android sign-in screen to choose USB or your clinic’s HTTPS address.
 
 ## Combined web service on Render
 
@@ -66,6 +66,14 @@ Each patient has one server-side draft. Wait for **Draft saved** or use **Save &
 **Templates** saves the four clinical text fields as a reusable set. Remove patient-specific content first. Copying previous medicines or choosing a frequent treatment appends text for review. Frequent entries come from at least two active visits. Verify all text before saving. Record partial or full payment by cash, UPI, card or bank transfer. Blank payment means unknown. Correct the visit to change the amount. Changes do not reschedule existing reminders.
 
 Expand a visit for **Print summary** (includes internal notes and payments) or **Prescription PDF** (appears when treatment exists, excludes notes and billing, includes a signature line). Review and sign before sharing. PDFs are rendered in the browser using device fonts.
+
+### Record a conversation
+
+1. Open **Record visit → Record conversation**. Get permission from everyone first. Choose English (IN) or Hindi, keep the device between both speakers and speak one at a time. TinyASR records one mixed microphone for up to 15 minutes per session, with a 32,000-character transcript limit. Keep the screen open. It cannot identify who spoke.
+2. Stop and check the text. Put each turn on its own line and add **Doctor:** or **Patient:** to clarify responsibility. Verify names, decimals, negatives and corrections. You can continue recording or paste a transcript.
+3. **Format conversation** sends the reviewed text to the signed-in Niva server. Its built-in rules remove common greetings and repeats, then group excerpts into visit fields. The rules recognise common English and some Hindi phrases. Unclear references may appear in private notes. The tool can miss context, especially after a speaker change. It does not infer a treatment, complete missing doses or set a follow-up date. Compare with the original transcript and correct every section.
+4. Confirm the patient, allergies and final instructions before applying. Applied fields join the usual autosaved draft. The original transcript is temporary. The formatter does not save or log it. There is no external language-model call or upload of this recording to Whisper.
+5. Save the visit. If it contains treatment, review the prescription, then download the PDF or share it with the patient's permission. Verify the recipient in WhatsApp. On browsers without file sharing, download the PDF and attach it in the patient chat. The prescription excludes private notes, payments and the full transcript. It includes a blank signature line and is unsigned. The doctor is responsible for reviewing and signing the prescription.
 
 ## WhatsApp follow-ups
 

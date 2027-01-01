@@ -154,7 +154,7 @@ type Phase =
   | "queued"
   | "processing";
 
-export function useVisitVoice(language: string) {
+export function useVisitVoice(language: string, suspended = false) {
   const [preferLocal, setLocal] = useState(() => {
     try {
       return localStorage.getItem("niva.dictation") !== "clinic";
@@ -167,7 +167,7 @@ export function useVisitVoice(language: string) {
   const engine = useRef<TinySpeech | null>(null);
   const local = preferLocal && language !== "auto";
   useEffect(() => {
-    if (!local) return;
+    if (!local || suspended) return;
     setState("loading");
     const worker = new TinySpeech(language, setState);
     engine.current = worker;
@@ -175,7 +175,7 @@ export function useVisitVoice(language: string) {
       worker.dispose();
       engine.current = null;
     };
-  }, [language, local, attempt]);
+  }, [language, local, attempt, suspended]);
   function chooseLocal(enabled: boolean) {
     setLocal(enabled);
     try {
@@ -201,6 +201,7 @@ export function useVisitVoice(language: string) {
     chooseLocal,
     retry: () => retry((n) => n + 1),
     fields,
+    suspended,
     update,
     enqueue,
     capturing: phases.some(
@@ -417,7 +418,7 @@ export function VisitMic({
           className={"icon field-mic" + (recording ? " recording" : "")}
           title={action}
           aria-label={action}
-          disabled={status === "idle" && locked}
+          disabled={status === "idle" && (locked || voice.suspended)}
           onClick={
             recording
               ? () => {

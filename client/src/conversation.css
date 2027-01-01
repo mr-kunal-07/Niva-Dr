@@ -1,0 +1,137 @@
+.visit-form .conversation-entry {
+  justify-content: flex-start;
+  align-self: flex-start;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  border-color: #fed7aa;
+  min-height: 36px;
+}
+dialog:has(> .conversation) {
+  width: min(620px, 96vw);
+}
+.conversation .between select {
+  width: 132px;
+  flex-shrink: 0;
+}
+.conversation .capture-bar,
+.conversation .capture-bar span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.conversation .capture-bar {
+  padding: 10px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.conversation .capture-bar span {
+  color: var(--danger);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.conversation .check,
+.rx-preview .check {
+  margin: 0;
+  line-height: 1.45;
+}
+.conversation .check input,
+.rx-preview .check input {
+  flex-shrink: 0;
+}
+.conversation ul {
+  margin: 0;
+  padding-left: 18px;
+}
+.conversation .transcript-source {
+  padding: 10px;
+  background: var(--paper);
+  border-radius: var(--radius);
+}
+.conversation .transcript-source summary {
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.conversation .transcript-source summary::after {
+  content: "+";
+}
+.conversation .transcript-source[open] summary::after {
+  content: "−";
+}
+.rx-preview p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+}
+.conversation .transcript-source textarea {
+  margin-top: 6px;
+  max-height: 34dvh;
+}
+.conversation .transcript-source .actions {
+  margin-top: 6px;
+  gap: 6px;
+}
+.conversation .transcript-source .actions select {
+  flex: 1 1 175px;
+}
+.rx-preview .rx-paper {
+  display: grid;
+  gap: 7px;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius);
+  padding: 14px;
+}
+.rx-preview .rx-paper h3 {
+  color: var(--accent-text);
+}
+.rx-preview .notice a {
+  display: flex;
+  margin-top: 8px;
+  min-height: 40px;
+}
+@media (max-width: 770px) {
+  .conversation .link,
+  .conversation summary,
+  .visit-form .conversation-entry {
+    min-height: 44px;
+  }
+  .visit-form .conversation-entry {
+    align-self: stretch;
+    justify-content: center;
+  }
+  dialog[open]:has(> .conversation) {
+    max-height: calc(var(--phone-height, 100dvh) - 12px);
+    width: calc(100% - 12px);
+  }
+  dialog .stack.conversation {
+    padding: 12px;
+  }
+  .conversation .actions.end {
+    gap: 6px 12px;
+  }
+  .conversation .actions.end button {
+    padding-inline: 8px;
+    font-size: 13px;
+  }
+  .conversation .actions.end .link {
+    padding-inline: 0;
+  }
+  .conversation .capture-bar {
+    gap: 4px 8px;
+  }
+  .conversation .capture-bar .link {
+    font-size: 13px;
+  }
+  .conversation .between select {
+    font-size: 15px;
+    min-height: 44px;
+    width: 116px;
+  }
+  .conversation .check,
+  .rx-preview .check {
+    min-height: 44px;
+  }
+}
