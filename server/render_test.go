@@ -58,6 +58,7 @@ func TestDeploymentMode(t *testing.T) {
 }
 
 func TestRenderHTTP(t *testing.T) {
+	t.Setenv("RENDER_GIT_COMMIT", strings.Repeat("abcde", 8))
 	const host = "sample-clinic.onrender.com"
 	a := &app{publicHost: host, render: true}
 	h := a.handler(t.TempDir())
@@ -93,6 +94,9 @@ func TestRenderHTTP(t *testing.T) {
 		}
 		if tc.status == 200 && (w.Body.Len() != 0 || w.Header().Get("Set-Cookie") != "" || w.Header().Get("Cache-Control") != "no-store") {
 			t.Error("health should not include session or application data")
+		}
+		if got := w.Header().Get("X-Niva-Revision"); tc.status == 200 && got != "abcdeabcdeab" || tc.status != 200 && got != "" {
+			t.Errorf("unexpected build revision on %s: %q", tc.path, got)
 		}
 		if tc.status == 401 && w.Header().Get("Strict-Transport-Security") == "" {
 			t.Error("missing HSTS")

@@ -18,6 +18,7 @@ type deployment struct {
 	render     bool
 }
 
+var renderCommit = regexp.MustCompile(`^[a-f0-9]{40}$`)
 var renderHost = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.onrender\.com$`)
 
 // Only a fully configured Render web service binds a non-loopback interface.

@@ -27,7 +27,7 @@ func TestVoiceCommands(t *testing.T) {
 			linux := voiceCommand(t.Context(), "linux", lang, pcm)
 			want := []string{"/opt/voice/whisper-cli", "-m", "/opt/voice/tiny.bin", "-l", lang,
 				"-t", "1", "-bs", "1", "-bo", "1", "-nf", "-np", "-nt",
-				"--vad", "-vm", "/opt/voice/silero.bin", "-vspd", "150", "-vsd", "600", "-f", "-"}
+				"--vad", "-vm", "/opt/voice/silero.bin", "-vspd", "150", "-vsd", "600", "-otxt", "-of", "-", "-f", "-"}
 			if linux.Path != want[0] || !slices.Equal(linux.Args, want) || !slices.Equal(linux.Env, []string{"LC_ALL=C.UTF-8"}) {
 				t.Fatal("expected bundled CPU-only transcription from stdin with speech detection")
 			}
@@ -124,20 +124,51 @@ func TestVoiceSingleWorker(t *testing.T) {
 	}
 }
 
-// Optional smoke test for Linux environments with the Docker voice bundle.
-func TestVoiceBundledSilence(t *testing.T) {
+// Run inside the image build with the pinned model, VAD and real CLI.
+// A silence-only check also passes when stdout is broken for every input.
+func TestVoiceBundled(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("Linux voice bundle only")
 	}
 	if _, err := os.Stat("/opt/voice/whisper-cli"); errors.Is(err, os.ErrNotExist) {
 		t.Skip("voice bundle is not installed")
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Second)
-	defer cancel()
-	res := httptest.NewRecorder()
-	r := voiceRequest("auto", "application/octet-stream", 32000).WithContext(ctx)
-	(&app{}).transcribe(res, r)
-	if res.Code != http.StatusUnprocessableEntity {
-		t.Fatalf("expected no detected speech for digital silence, got HTTP %d", res.Code)
+	// The pinned upstream WAV is mono 16 kHz PCM. It includes a LIST chunk,
+	// so locate its data chunk instead of assuming a 44-byte header.
+	wav, err := os.ReadFile("testdata/whisper-speech.wav")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, chunk, found := bytes.Cut(wav, []byte("data"))
+	if !found || len(chunk) < 4 || int(binary.LittleEndian.Uint32(chunk)) != len(chunk)-4 {
+		t.Fatal("invalid speech fixture")
+	}
+	for _, tc := range []struct {
+		name, language string
+		pcm            []byte
+		status         int
+	}{
+		{"speech", "en", chunk[4:], http.StatusOK},
+		{"auto language", "auto", chunk[4:], http.StatusOK},
+		{"silence", "auto", make([]byte, 2*voiceRate), http.StatusUnprocessableEntity},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 50*time.Second)
+			defer cancel()
+			r := httptest.NewRequest(http.MethodPost, "/api/transcribe?language="+tc.language, bytes.NewReader(tc.pcm)).WithContext(ctx)
+			r.Header.Set("Content-Type", "application/octet-stream")
+			res := httptest.NewRecorder()
+			(&app{}).transcribe(res, r)
+			if res.Code != tc.status {
+				t.Fatalf("expected HTTP %d, got %d", tc.status, res.Code)
+			}
+			var result map[string]string
+			if err := json.Unmarshal(res.Body.Bytes(), &result); err != nil {
+				t.Fatal(err)
+			}
+			if tc.status == http.StatusOK && !strings.Contains(strings.ToLower(result["text"]), "country") {
+				t.Fatal("the known spoken word was missing from the transcript")
+			}
+		})
 	}
 }

@@ -31,7 +31,10 @@ RUN go mod download
 COPY server/ ./
 ENV CGO_ENABLED=0
 COPY --from=voice /opt/voice /opt/voice
-RUN go test -v ./... && go build -trimpath -ldflags="-s -w" -o /bin/niva .
+# Exercise the exact Linux pipe with real speech as well as silence.
+# This fixture is part of the verified whisper.cpp archive, only in the test stage.
+COPY --from=voice /build/samples/jfk.wav ./testdata/whisper-speech.wav
+RUN test -x /opt/voice/whisper-cli && go test -count=1 -v ./... && go build -trimpath -ldflags="-s -w" -o /bin/niva .
 
 # Pin the signed release served by Profile. Keep signing material out of the image.
 FROM voice AS installer

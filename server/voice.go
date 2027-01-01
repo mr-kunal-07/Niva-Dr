@@ -45,7 +45,9 @@ func voiceCommand(ctx context.Context, platform, language string, pcm []byte) *e
 			"-m", "/opt/voice/tiny.bin", "-l", language,
 			"-t", "1", "-bs", "1", "-bo", "1", "-nf", "-np", "-nt",
 			"--vad", "-vm", "/opt/voice/silero.bin", "-vspd", "150", "-vsd", "600",
-			"-f", "-")
+			// With stdin, whisper.cpp disables the usual segment callback.
+			// Request plain text on stdout explicitly, without creating files.
+			"-otxt", "-of", "-", "-f", "-")
 		cmd.Env = []string{"LC_ALL=C.UTF-8"}
 		cmd.Stdin = voiceWAV(pcm)
 		return cmd

@@ -129,6 +129,10 @@ func (a *app) handler(dir string) http.Handler {
 					w.WriteHeader(http.StatusMethodNotAllowed)
 					return
 				}
+				// Identify the public release that passed the image's voice checks.
+				if sha := os.Getenv("RENDER_GIT_COMMIT"); renderCommit.MatchString(sha) {
+					w.Header().Set("X-Niva-Revision", sha[:12])
+				}
 				w.WriteHeader(http.StatusOK)
 				return
 			}
