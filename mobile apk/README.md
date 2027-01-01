@@ -40,7 +40,7 @@ When finished, use **Profile → Logout**, run `& '.\Connect Phone.ps1' -Disconn
 ## What the phone needs
 
 - This APK supports Android 7.0 (API 24) and later on ARM, ARM64 and x86-64. The app requires the server for authentication, record changes, drafts and Clinic dictation. There is no offline patient database. Use **Profile → Logout** before lending the phone to anyone.
-- For dictation, allow microphone access when prompted. **Live** uses Android speech for English (India) or Hindi. It prefers on-device recognition where available. Audio may go to the Android speech provider. Wait for **Listening**, then speak. Android can finish automatically on a pause. Only final text enters the editable field. **Clinic** and **Auto** use the clinic server after Stop. Android can fall back to Clinic if Live cannot start. Check the status beside the field, and review the words and doses before saving.
+- Grant microphone permission when prompted. **TinyASR** runs on the phone with bundled English and Hindi models. Speak after **Listening** and tap Stop when done. Only the final text enters the editable field. Check drug names and doses. If local recognition fails, **Use Clinic** sends the clip to the clinic server for Whisper transcription. **Discard** clears the clip and unanswered offers expire after one minute. Selecting **Clinic** or **Auto** sends each recording to the server after Stop. A previous Clinic preference is preserved.
 - Report photos use the phone's camera app. The system file picker, PDF save dialog, print service, dialer and WhatsApp open when requested. Exported files remain wherever you save them. Release builds protect clinic screens from screenshots and recent-app previews.
 - Automated messages and appointment confirmations depend on server-side [messaging configuration](../MESSAGING.md). Opening a chat leaves the message for review. A profile phone number alone cannot send automatic messages.
 
@@ -48,7 +48,7 @@ When finished, use **Profile → Logout**, run `& '.\Connect Phone.ps1' -Disconn
 
 The source lives in `lib`, `android`, `assets` and `test`. The Android bridge is in `android/app/src/main/java/in/nivaclinic/niva_clinic`. The Flutter UI uses the portal's Inter typefaces, icons, compact spacing, 8 px corners, Indian date and currency formats, and five mobile navigation tabs.
 
-This build used Flutter 3.47.2, Dart 3.13.2, JDK 21 and Android SDK on Windows. Set `JAVA_HOME` and `ANDROID_HOME` if needed and put Flutter on your PATH. A fresh build needs network access for the Android and Flutter dependencies.
+This build used Flutter 3.47.2, Dart 3.13.2, JDK 21 and Android SDK on Windows. Set `JAVA_HOME` and `ANDROID_HOME` if needed and put Flutter on your PATH. Install Node 24 and Android NDK 28.2.13676358. A fresh build requires network access. The release script verifies the model files and runs [Build TinyASR.ps1](Build%20TinyASR.ps1), which caches pinned Rust tools and engine sources under the local NivaClinic directory and builds all three Android ABIs. Before a direct Gradle or Flutter build, run `node ../client/prepare-voice.mjs` and `& '.\Build TinyASR.ps1'` in this folder.
 
 From the repository root, run the checks and choose a build command.
 

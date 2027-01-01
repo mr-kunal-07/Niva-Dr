@@ -162,8 +162,8 @@ public class MainActivity extends FlutterActivity {
                     if(micRequest!=null&&micRequest.method.equals("liveStart")&&
                             ((Number)micRequest.argument("id")).longValue()==id)cancelPermission();
                     if(liveActive()&&live.id==id){
-                        if(c.method.equals("liveStop"))live.stop();
-                        else live.cancel();
+                        if(c.method.equals("liveStop")){r.success(live.stop());break;}
+                        live.cancel();
                     }
                     r.success(null);break;
                 }
@@ -171,7 +171,7 @@ public class MainActivity extends FlutterActivity {
                     if(micRequest!=null&&micRequest.method.equals("start"))cancelPermission();
                     interrupted=null;recorder.stop();r.success(null);break;
                 case "stop":r.success(interrupted!=null?interrupted:recorder.stop());interrupted=null;break;
-                case "amplitude":r.success(liveActive()?live.level:recorder.level);break;
+                case "amplitude":r.success(liveActive()?live.level():recorder.level);break;
                 default:r.notImplemented();
             }
         }catch(Exception e){

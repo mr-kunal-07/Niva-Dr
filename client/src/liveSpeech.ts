@@ -1,79 +1,6 @@
-// Browsers expose either the standard constructor or the older webkit name.
-// The DOM library currently types the results, but not the recognizer itself.
-type SpeechEngine = {
-  lang: string;
-  interimResults: boolean;
-  continuous: boolean;
-  processLocally?: boolean;
-  quality?: string;
-  onstart: (() => void) | null;
-  onaudiostart?: (() => void) | null;
-  onaudioend?: (() => void) | null;
-  onresult: ((event: { results: SpeechRecognitionResultList }) => void) | null;
-  onerror: ((event: { error: string }) => void) | null;
-  onend: (() => void) | null;
-  start(track?: MediaStreamTrack): void;
-  stop(): void;
-  abort(): void;
-};
-type SpeechConstructor = {
-  new (): SpeechEngine;
-  install?(options: {
-    langs: string[];
-    processLocally: boolean;
-    quality?: "dictation";
-  }): Promise<boolean>;
-  available?(options: {
-    langs: string[];
-    processLocally: boolean;
-    quality?: "dictation";
-  }): Promise<string>;
-};
-const browser = window as Window & {
-  SpeechRecognition?: SpeechConstructor;
-  webkitSpeechRecognition?: SpeechConstructor;
-};
-const Engine = browser.SpeechRecognition ?? browser.webkitSpeechRecognition;
-export const supportsLiveSpeech = !!Engine;
-export const speechLocale = (language: string) =>
-  language === "en" ? "en-IN" : language === "hi" ? "hi-IN" : "";
-
-// Do this while the form is open so starting the microphone needs no lookup.
-// Do not download a language pack or ask for microphone permission here.
-export type PackStatus =
-  "available" | "downloadable" | "downloading" | "unavailable";
-export async function localSpeechStatus(locale: string): Promise<PackStatus> {
-  if (!locale || !Engine?.available) return "unavailable";
-  try {
-    const state = await Engine.available({
-      langs: [locale],
-      processLocally: true,
-      quality: "dictation",
-    });
-    if (state === "available") return state;
-    if (Engine.install && (state === "downloadable" || state === "downloading"))
-      return state;
-  } catch {
-    /* Optional browser capability. */
-  }
-  return "unavailable";
-}
-
-export async function installLocalSpeech(locale: string) {
-  if (!locale || !Engine?.install) return false;
-  try {
-    return (
-      (await Engine.install({
-        langs: [locale],
-        processLocally: true,
-        quality: "dictation",
-      })) && (await localSpeechStatus(locale)) === "available"
-    );
-  } catch {
-    return false;
-  }
-}
-
+// Local recognition is isolated from the form. One worker per visit/language,
+// one active microphone. The server is only used through VisitMic's Clinic path.
+export type ModelState = "loading" | "ready" | "failed";
 export function openVoiceMicrophone() {
   return navigator.mediaDevices.getUserMedia({
     audio: {
@@ -85,192 +12,183 @@ export function openVoiceMicrophone() {
   });
 }
 
-// start(track) silently ignores its argument in unsupported engines, which
-// would open a second microphone. Only use it on supported desktop builds.
-function supportsAudioTrack() {
-  const ua = navigator.userAgent;
-  if (!navigator.mediaDevices?.getUserMedia || /Android|iPhone|iPad/.test(ua))
-    return false;
-  const chrome = ua.match(/Chrome\/(\d+)/);
-  return !!chrome && Number(chrome[1]) >= 135;
-}
+export class TinySpeech {
+  private worker?: Worker;
+  private timer?: number;
+  private id = 0;
+  private state: ModelState = "loading";
+  private preview?: (text: string) => void;
+  private pending: Float32Array[] = [];
+  private resolve?: (text: string) => void;
+  private finishing = false;
 
-export function startLiveSpeech(
-  locale: string,
-  local: boolean,
-  signal: AbortSignal,
-  events: {
-    listening: (stream?: MediaStream) => void;
-    preview: (text: string) => void;
-    finishing: () => void;
-    complete: (text: string) => void;
-    error: (message: string, useClinic: boolean, listened: boolean) => void;
-  },
-) {
-  if (!Engine || !locale) throw new Error("Live speech unavailable");
-  const recognition = new Engine();
-  recognition.lang = locale;
-  recognition.interimResults = true;
-  // One utterance per tap. Some engines leave short phrases as interim
-  // forever in continuous mode. A natural pause can now finish the field.
-  recognition.continuous = false;
-  if (local) {
-    if (!("processLocally" in recognition))
-      throw new Error("Offline speech unavailable");
-    recognition.processLocally = true;
-    if ("quality" in recognition) recognition.quality = "dictation";
-  }
-
-  let done = false;
-  let stopping = false;
-  let listening = false;
-  let finalText = "";
-  let pending = false;
-  let timer: number;
-  let microphone: MediaStream | undefined;
-  function release() {
-    microphone?.getTracks().forEach((track) => track.stop());
-    microphone = undefined;
-  }
-  function close(abort: boolean) {
-    done = true;
-    clearTimeout(timer);
-    signal.removeEventListener("abort", cancel);
-    release();
-    recognition.onaudiostart = null;
-    recognition.onaudioend = null;
-    recognition.onresult =
-      recognition.onstart =
-      recognition.onend =
-      recognition.onerror =
-        null;
-    if (abort) {
-      try {
-        recognition.abort();
-      } catch {
-        /* Already ended. */
-      }
-    }
-  }
-  function cancel() {
-    if (!done) close(true);
-  }
-  function fail(message: string, useClinic = false) {
-    if (done) return;
-    close(true);
-    events.error(message, useClinic, listening);
-  }
-  function finish(timedOut = false) {
-    if (done) return;
-    // Never turn tentative words or an unfinished dosage into a saved note.
-    if (pending || !finalText) {
-      fail(
-        pending || timedOut
-          ? "Live speech did not finish."
-          : "Live speech returned no text.",
-        true,
-      );
-      return;
-    }
-    close(timedOut);
-    events.complete(finalText);
-  }
-  function finishing() {
-    stopping = true;
-    clearTimeout(timer);
-    events.finishing();
-    timer = window.setTimeout(() => finish(true), 4000);
-  }
-  function stop() {
-    if (stopping || done) return;
-    finishing();
+  constructor(
+    language: string,
+    private notify: (state: ModelState) => void,
+  ) {
     try {
-      recognition.stop();
-      release();
-    } catch {
-      fail("Live speech stopped.", true);
-    }
-  }
-  // Starting the service can precede actual microphone capture by seconds.
-  const waitForAudio = "onaudiostart" in recognition;
-  function ready() {
-    if (done || stopping || listening) return;
-    listening = true;
-    clearTimeout(timer);
-    timer = window.setTimeout(stop, 30000);
-    events.listening(microphone);
-  }
-  recognition.onaudiostart = ready;
-  recognition.onaudioend = () => {
-    if (done || stopping) return;
-    finishing();
-    release();
-  };
-  recognition.onstart = () => {
-    if (!waitForAudio) ready();
-  };
-  recognition.onresult = ({ results }) => {
-    if (done) return;
-    ready();
-    // Each event contains the complete list. Interim guesses can be revised
-    // or removed, so reconstruct it instead of appending the latest event.
-    const parts = Array.from(results, (r) => ({
-      final: r.isFinal,
-      text: r[0]?.transcript.trim() || "",
-    })).filter((r) => r.text);
-    finalText = parts
-      .filter((r) => r.final)
-      .map((r) => r.text)
-      .join(" ");
-    pending = parts.some((r) => !r.final);
-    events.preview(parts.map((r) => r.text).join(" "));
-  };
-  recognition.onerror = ({ error }) => {
-    if (error === "not-allowed" || error === "audio-capture") {
-      fail("Check microphone access in your browser, then try again.");
-    } else if (error === "no-speech") {
-      fail("No speech heard. Check the microphone and try again.");
-    } else {
-      const reason =
-        error === "network"
-          ? "The browser lost its speech connection."
-          : error === "service-not-allowed"
-            ? "This browser blocked its speech service."
-            : error === "language-not-supported"
-              ? "The speech service cannot use this language."
-              : "The browser stopped recognizing speech.";
-      fail(reason, true);
-    }
-  };
-  recognition.onend = () => finish();
-  signal.addEventListener("abort", cancel, { once: true });
-  timer = window.setTimeout(
-    () => fail("Live speech could not start.", true),
-    10000,
-  );
-  if (supportsAudioTrack()) {
-    openVoiceMicrophone().then(
-      (stream) => {
-        microphone = stream;
-        if (done) {
-          release();
+      const w = (this.worker = new Worker(
+        new URL("./tinyWorker.ts", import.meta.url),
+        { type: "module" },
+      ));
+      w.onerror = w.onmessageerror = () => this.fail();
+      w.onmessage = ({ data }) => {
+        if (this.worker !== w) return;
+        if (data.type === "error") {
+          this.fail();
           return;
         }
-        try {
-          recognition.start(stream.getAudioTracks()[0]);
-        } catch {
-          fail("Live speech could not start.", true);
+        if (data.type === "ready") {
+          clearTimeout(this.timer);
+          this.notify((this.state = "ready"));
+          if (this.resolve) {
+            w.postMessage({ type: "start", id: this.id });
+            for (const frame of this.pending) this.push(frame);
+            this.pending = [];
+            if (this.finishing) this.finish();
+          }
+          return;
         }
-      },
-      () => fail("Check microphone access in your browser, then try again."),
-    );
-  } else {
-    try {
-      recognition.start();
-    } catch (error) {
-      cancel();
-      throw error;
+        if (data.id !== this.id || !this.resolve) return;
+        if (data.type === "preview") this.preview?.(data.text);
+        if (data.type === "result") this.complete(data.text);
+      };
+      this.timer = window.setTimeout(() => this.fail(), 125000);
+      w.postMessage({ type: "load", language });
+    } catch {
+      this.fail();
     }
   }
-  return stop;
+  begin(signal: AbortSignal, show: (text: string) => void) {
+    const id = ++this.id;
+    if (!this.worker || signal.aborted) return Promise.resolve("");
+    this.preview = show;
+    this.finishing = false;
+    const result = new Promise<string>((resolve) => {
+      this.resolve = resolve;
+    });
+    signal.addEventListener(
+      "abort",
+      () => {
+        if (id === this.id && this.resolve) {
+          if (this.state === "ready")
+            this.worker?.postMessage({ type: "cancel", id });
+          this.complete("");
+        }
+      },
+      { once: true },
+    );
+    if (this.state === "ready") this.worker.postMessage({ type: "start", id });
+    return result;
+  }
+  push(samples: Float32Array) {
+    if (!this.resolve) return;
+    if (this.state === "loading") this.pending.push(samples);
+    else
+      this.worker?.postMessage({ type: "audio", id: this.id, samples }, [
+        samples.buffer as ArrayBuffer,
+      ]);
+  }
+  finish() {
+    if (!this.resolve) return;
+    this.finishing = true;
+    clearTimeout(this.timer);
+    if (this.state === "ready")
+      this.worker?.postMessage({ type: "finish", id: this.id });
+    this.timer = window.setTimeout(
+      () => this.fail(),
+      this.state === "loading" ? 30000 : 18000,
+    );
+  }
+  private complete(text: string) {
+    if (this.state !== "loading") clearTimeout(this.timer);
+    this.resolve?.(text);
+    this.resolve = this.preview = undefined;
+    this.pending = [];
+  }
+  private fail() {
+    this.dispose();
+    this.notify((this.state = "failed"));
+  }
+  dispose() {
+    clearTimeout(this.timer);
+    this.worker?.terminate();
+    this.worker = undefined;
+    this.complete("");
+  }
+}
+
+// Retain one bounded copy of the same PCM in RAM for an explicit Whisper
+// retry. The worker gets 100 ms at a time, even on 44.1/48 kHz microphones.
+export async function streamClip(
+  stream: MediaStream,
+  signal: AbortSignal,
+  engine: TinySpeech,
+) {
+  const ctx = new AudioContext({ sampleRate: 16000 });
+  let timer: number, flush: number;
+  let node: AudioWorkletNode | undefined;
+  let resolve: (pcm: Int16Array | null) => void;
+  const clip = new Promise<Int16Array | null>((done) => {
+    resolve = done;
+  });
+  const copy = new Int16Array(16000 * 30);
+  let size = 0,
+    closed = false,
+    stopping = false;
+  const release = () => stream.getTracks().forEach((t) => t.stop());
+  const end = () => {
+    if (closed) return;
+    closed = true;
+    clearTimeout(timer);
+    clearTimeout(flush);
+    signal.removeEventListener("abort", end);
+    release();
+    node?.disconnect();
+    node?.port.close();
+    void ctx.close().catch(() => {});
+    resolve(signal.aborted || !size ? null : copy.subarray(0, size));
+  };
+  const stop = () => {
+    if (stopping || closed) return;
+    stopping = true;
+    node?.port.postMessage("flush");
+    flush = window.setTimeout(end, 350);
+  };
+  signal.addEventListener("abort", end, { once: true });
+  try {
+    if (ctx.sampleRate !== 16000 || !ctx.audioWorklet)
+      throw Error("Unsupported capture");
+    await Promise.all([
+      ctx.resume(),
+      ctx.audioWorklet.addModule("/tinyasr/microphone.js"),
+    ]);
+    if (signal.aborted) throw Error("Cancelled");
+    const input = ctx.createMediaStreamSource(stream);
+    node = new AudioWorkletNode(ctx, "niva-visit", {
+      channelCount: 1,
+      channelCountMode: "explicit",
+    });
+    node.onprocessorerror = end;
+    node.port.onmessage = ({ data }: { data: Float32Array | null }) => {
+      if (closed) return;
+      if (!data) {
+        end();
+        return;
+      }
+      const part = data.subarray(0, Math.min(data.length, copy.length - size));
+      for (const n of part)
+        copy[size++] = Math.round(Math.max(-1, Math.min(1, n)) * 32767);
+      if (part.length) engine.push(part);
+      if (size === copy.length) end();
+    };
+    input.connect(node).connect(ctx.destination);
+    stream.getAudioTracks()[0].onended = stop;
+    timer = window.setTimeout(stop, 30000);
+    return { stream, stop, clip };
+  } catch (err) {
+    signal.removeEventListener("abort", end);
+    if (!closed) void ctx.close().catch(() => {});
+    throw err;
+  }
 }

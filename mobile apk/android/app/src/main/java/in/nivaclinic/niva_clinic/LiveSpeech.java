@@ -1,217 +1,141 @@
 package in.nivaclinic.niva_clinic;
 
 import android.content.Context;
-import android.content.Intent;
-import android.os.Build;
-import android.os.Bundle;
+import android.content.res.AssetManager;
 import android.os.Handler;
 import android.os.Looper;
-import android.speech.RecognitionListener;
-import android.speech.RecognizerIntent;
-import android.speech.SpeechRecognizer;
 import io.flutter.plugin.common.MethodChannel;
 import io.flutter.plugin.common.MethodChannel.Result;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
-// One utterance. Android's speech service owns the microphone in Live mode.
-// MethodChannel calls, recognition callbacks and deadlines run on the main thread.
+// Recorder captures one bounded, in-memory clip. Its 50ms PCM chunks are
+// decoded in order off the UI and capture threads. Only a final commit edits
+// a field. Dart offers the same clip to Whisper after explicit confirmation.
 final class LiveSpeech {
-    final long id;
-    double level;
-    private final Context context;
+    private static final ScheduledExecutorService engine = Executors.newSingleThreadScheduledExecutor();
+    private final Recorder recorder = new Recorder();
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private final AssetManager assets;
     private final MethodChannel bridge;
-    private final String language;
-    private final Handler timer = new Handler(Looper.getMainLooper());
-    private Result opening;
-    private SpeechRecognizer recognizer;
+    private final boolean hindi;
+    private final Result opening;
+    final long id;
     private boolean finishing;
+    private volatile boolean active;
+    private byte[] backup;
+
+    // Accessed only on the inference thread.
+    private TinyASR processor;
+    private boolean failed;
+    private String preview = "";
 
     LiveSpeech(Context context, MethodChannel bridge, long id, String language, Result opening) {
-        this.context = context;
+        this.assets = context.getApplicationContext().getAssets();
         this.bridge = bridge;
         this.id = id;
-        this.language = language;
+        this.hindi = language.equals("hi-IN");
         this.opening = opening;
     }
 
-    boolean active() { return recognizer != null || opening != null; }
+    boolean active() { return active; }
+    double level() { return recorder.level; }
 
     void start() {
-        boolean local = false;
-        if (Build.VERSION.SDK_INT >= 31) {
-            try { local = SpeechRecognizer.isOnDeviceRecognitionAvailable(context); }
-            catch (RuntimeException ignored) { /* Try the system service. */ }
-        }
-        listen(local);
-    }
-
-    private void listen(boolean local) {
-        try {
-            if (local && Build.VERSION.SDK_INT >= 31) {
-                recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(context);
-            } else if (SpeechRecognizer.isRecognitionAvailable(context)) {
-                recognizer = SpeechRecognizer.createSpeechRecognizer(context);
-            } else {
-                unavailable(false);
-                return;
+        active = true;
+        engine.execute(() -> {
+            if (!active) return;
+            try {
+                processor = new TinyASR(assets, hindi);
+            } catch (RuntimeException | LinkageError | OutOfMemoryError e) {
+                failed = true;
             }
-            recognizer.setRecognitionListener(new Listener(recognizer, local));
-            Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
-                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                    .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
-            timer.postDelayed(() -> unavailable(local), 3500);
-            recognizer.startListening(intent);
-        } catch (SecurityException denied) {
-            denied();
-        } catch (RuntimeException unavailable) {
-            unavailable(local);
+        });
+        try {
+            recorder.start(samples -> engine.execute(() -> process(samples)));
+        } catch (RuntimeException e) {
+            cancel();
+            opening.error("mic", "Microphone is busy or unavailable.", null);
+            return;
         }
-    }
-
-    // The device can have a recognizer but lack the selected language pack.
-    // Switch services only before speech starts. Never replay recorded audio.
-    private void unavailable(boolean local) {
-        release();
-        if (local) {
-            listen(false);
-        } else {
-            opening.success(false);
-            opening = null;
-        }
-    }
-
-    private void denied() {
-        release();
-        opening.error("denied", "Allow microphone access to dictate.", null);
-        opening = null;
-    }
-
-    private void ready() {
-        if (opening == null) return;
-        timer.removeCallbacksAndMessages(null);
         opening.success(true);
-        opening = null;
-        send("ready", "");
-        timer.postDelayed(this::stop, 30_000);
+        send("ready", "", null);
+        ui.postDelayed(this::stop, 30_000);
     }
 
-    void stop() {
-        if (opening != null) { cancel(); return; }
-        if (recognizer == null || finishing) return;
-        end();
-        try { recognizer.stopListening(); }
-        catch (RuntimeException ex) { finish("error", "Speech service is unavailable."); }
+    private void process(short[] samples) {
+        if (!active || failed || processor == null) return;
+        try {
+            String text = processor.process(samples);
+            if (text.equals(preview)) return;
+            preview = text;
+            ui.post(() -> {
+                if (active && !finishing) send("partial", text, null);
+            });
+        } catch (Exception | LinkageError | OutOfMemoryError e) {
+            // Keep the rest of the clip for the user's optional Whisper retry.
+            failed = true;
+        }
     }
 
-    private void end() {
-        if (finishing) return;
+    byte[] stop() {
+        if (!active || finishing) return backup;
         finishing = true;
-        timer.removeCallbacksAndMessages(null);
-        send("end", "");
-        timer.postDelayed(() -> finish("error", "Speech recognition timed out."), 6000);
+        ui.removeCallbacksAndMessages(null);
+        backup = recorder.stop();
+        send("end", "", backup);
+        engine.execute(this::finish);
+        return backup;
+    }
+
+    private void finish() {
+        if (!active) return;
+        String result = "";
+        try {
+            if (!failed && processor != null) result = processor.finish();
+        } catch (Exception | LinkageError | OutOfMemoryError e) {
+            failed = true;
+        } finally {
+            release();
+        }
+        final String text = result;
+        final String error = failed ? "On-device speech unavailable." : "No speech detected.";
+        ui.post(() -> {
+            if (!active) return;
+            active = false;
+            if (text.isEmpty()) send("error", error, backup);
+            else send("final", text, null);
+            backup = null;
+        });
     }
 
     void cancel() {
-        release();
-        if (opening != null) {
-            opening.error("cancelled", "Recording cancelled.", null);
-            opening = null;
-        }
+        if (!active) return;
+        active = false;
+        ui.removeCallbacksAndMessages(null);
+        if (!finishing) recorder.stop();
+        backup = null;
+        engine.execute(this::release);
     }
 
     private void release() {
-        timer.removeCallbacksAndMessages(null);
-        SpeechRecognizer old = recognizer;
-        recognizer = null;
-        if (old != null) {
-            try { old.cancel(); } catch (RuntimeException ignored) {}
-            try { old.destroy(); } catch (RuntimeException ignored) {}
+        if (processor != null) {
+            processor.close();
+            processor = null;
+            engine.schedule(TinyASR::releaseUnusedModel, 90, TimeUnit.SECONDS);
         }
-        level = 0;
+        preview = "";
     }
 
-    private void send(String type, String text) {
+    private void send(String type, String text, byte[] pcm) {
         Map<String,Object> event = new HashMap<>();
         event.put("id", id);
         event.put("type", type);
         event.put("text", text);
+        if (pcm != null && pcm.length != 0) event.put("pcm", pcm);
         bridge.invokeMethod("liveSpeech", event);
-    }
-
-    private void finish(String type, String text) {
-        release();
-        send(type, text);
-    }
-
-    private static String best(Bundle result) {
-        List<String> words = result == null ? null :
-                result.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-        if (words == null || words.isEmpty() || words.get(0) == null) return "";
-        return words.get(0).trim();
-    }
-
-    // A discarded recognizer may still post callbacks after cancellation.
-    private final class Listener implements RecognitionListener {
-        private final SpeechRecognizer source;
-        private final boolean local;
-
-        Listener(SpeechRecognizer source, boolean local) {
-            this.source = source;
-            this.local = local;
-        }
-
-        @Override public void onReadyForSpeech(Bundle params) { if (recognizer == source) ready(); }
-        @Override public void onBeginningOfSpeech() { if (recognizer == source) ready(); }
-        @Override public void onRmsChanged(float rms) {
-            if (recognizer == source) level = Math.max(0, Math.min(1, rms / 10.0));
-        }
-        @Override public void onBufferReceived(byte[] data) {}
-        @Override public void onEvent(int type, Bundle params) {}
-
-        @Override public void onEndOfSpeech() {
-            if (recognizer != source) return;
-            ready();
-            end();
-        }
-
-        @Override public void onPartialResults(Bundle results) {
-            if (recognizer != source) return;
-            ready();
-            String text = best(results);
-            if (!text.isEmpty()) send("partial", text);
-        }
-
-        @Override public void onResults(Bundle results) {
-            if (recognizer != source) return;
-            ready();
-            String text = best(results);
-            if (text.isEmpty()) finish("error", "No speech detected.");
-            else finish("final", text);
-        }
-
-        @Override public void onError(int code) {
-            if (recognizer != source) return;
-            if (opening != null) {
-                if (code == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) denied();
-                else unavailable(local);
-                return;
-            }
-            String message = switch (code) {
-                case SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
-                    "No speech detected.";
-                case SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED, SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ->
-                    "This speech service does not support the selected language.";
-                case SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
-                    "Check your connection to the speech service.";
-                case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
-                    "Allow microphone access to dictate.";
-                default -> "Speech service is unavailable.";
-            };
-            finish("error", message);
-        }
     }
 }

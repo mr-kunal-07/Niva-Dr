@@ -2,13 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { Mic, Square, LoaderCircle } from "lucide-react";
 import { useMobile } from "./mobile";
 import {
-  installLocalSpeech,
-  localSpeechStatus,
-  type PackStatus,
   openVoiceMicrophone,
-  speechLocale,
-  startLiveSpeech,
-  supportsLiveSpeech,
+  streamClip,
+  TinySpeech,
+  type ModelState,
 } from "./liveSpeech";
 
 function RecordingMeter({
@@ -86,12 +83,13 @@ async function pcm(blob: Blob) {
   return samples;
 }
 
-async function transcribe(blob: Blob, language: string, signal: AbortSignal) {
-  const body = await pcm(blob);
+type Clip = Blob | Int16Array;
+async function transcribe(blob: Clip, language: string, signal: AbortSignal) {
+  const body = blob instanceof Blob ? await pcm(blob) : blob;
   if (signal.aborted) return "";
   const response = await fetch("/api/transcribe?language=" + language, {
     method: "POST",
-    body,
+    body: body as BodyInit,
     signal,
     headers: { "Content-Type": "application/octet-stream", "X-Niva": "1" },
   });
@@ -102,8 +100,7 @@ async function transcribe(blob: Blob, language: string, signal: AbortSignal) {
   return result.text as string;
 }
 
-// Both modes use the same recorder. In Live mode the cloned track is kept
-// only in this field's memory and is never uploaded without a Clinic action.
+// Also used for whole-clip local recognition if the audio worklet is unavailable.
 function recordClip(stream: MediaStream, signal: AbortSignal) {
   const release = () => stream.getTracks().forEach((track) => track.stop());
   try {
@@ -145,7 +142,8 @@ function recordClip(stream: MediaStream, signal: AbortSignal) {
   }
 }
 
-type Capture = ReturnType<typeof recordClip>;
+type Capture =
+  ReturnType<typeof recordClip> | Awaited<ReturnType<typeof streamClip>>;
 
 type Phase =
   | "idle"
@@ -157,79 +155,33 @@ type Phase =
   | "processing";
 
 export function useVisitVoice(language: string) {
-  const locale = speechLocale(language);
-  const [preferLive, setPreferLive] = useState(() => {
+  const [preferLocal, setLocal] = useState(() => {
     try {
       return localStorage.getItem("niva.dictation") !== "clinic";
     } catch {
       return true;
     }
   });
-  const [pack, setPack] = useState<{
-    locale: string;
-    state: PackStatus | "failed";
-  }>({ locale: "", state: "unavailable" });
-  const [installing, setInstalling] = useState("");
-  const canGoLive = supportsLiveSpeech && !!locale;
-  const local = pack.locale === locale && pack.state === "available";
-  const [blocked, setBlocked] = useState(() => {
-    try {
-      return sessionStorage.getItem("niva.speechUnavailable") || "";
-    } catch {
-      return "";
-    }
-  });
-  // A browser can claim support and then fail every request. Do not keep
-  // trying the same broken service in subsequent visits in this tab.
-  const failed = blocked === locale + (local ? ":device" : ":network");
-  const live = preferLive && canGoLive && !failed;
-  const checking = preferLive && canGoLive && pack.locale !== locale;
+  const [state, setState] = useState<ModelState>("loading");
+  const [attempt, retry] = useState(0);
+  const engine = useRef<TinySpeech | null>(null);
+  const local = preferLocal && language !== "auto";
   useEffect(() => {
-    if (!canGoLive) return;
-    let active = true;
-    const finish = (state: PackStatus) => {
-      if (!active) return;
-      active = false;
-      clearTimeout(timer);
-      setPack({ locale, state });
-    };
-    const timer = window.setTimeout(() => finish("unavailable"), 1500);
-    localSpeechStatus(locale).then(finish);
+    if (!local) return;
+    setState("loading");
+    const worker = new TinySpeech(language, setState);
+    engine.current = worker;
     return () => {
-      active = false;
-      clearTimeout(timer);
+      worker.dispose();
+      engine.current = null;
     };
-  }, [locale, canGoLive]);
-  function rememberFailure(key: string) {
-    setBlocked(key);
+  }, [language, local, attempt]);
+  function chooseLocal(enabled: boolean) {
+    setLocal(enabled);
     try {
-      if (key) sessionStorage.setItem("niva.speechUnavailable", key);
-      else sessionStorage.removeItem("niva.speechUnavailable");
+      localStorage.setItem("niva.dictation", enabled ? "tiny" : "clinic");
     } catch {
-      /* Still effective for this visit. */
-    }
-  }
-  function serviceFailed() {
-    rememberFailure(locale + (local ? ":device" : ":network"));
-  }
-  async function install() {
-    if (installing || !locale) return;
-    setInstalling(locale);
-    const ok = await installLocalSpeech(locale);
-    setPack({ locale, state: ok ? "available" : "failed" });
-    setInstalling("");
-    if (ok) {
-      rememberFailure("");
-      setPreferLive(true);
-    }
-  }
-  function chooseLive(enabled: boolean) {
-    if (enabled) rememberFailure("");
-    setPreferLive(enabled);
-    try {
-      localStorage.setItem("niva.dictation", enabled ? "live" : "clinic");
-    } catch {
-      /* The selection still works for this visit. */
+      /* This visit only. */
     }
   }
   const [fields, setFields] = useState<Record<string, Phase>>({});
@@ -243,17 +195,11 @@ export function useVisitVoice(language: string) {
   }
   const phases = Object.values(fields);
   return {
-    live,
-    locale,
-    canGoLive,
-    chooseLive,
-    serviceFailed,
-    failed,
     local,
-    install,
-    installing: !!installing,
-    checking,
-    pack: pack.locale === locale ? pack.state : "unavailable",
+    engine,
+    state,
+    chooseLocal,
+    retry: () => retry((n) => n + 1),
     fields,
     update,
     enqueue,
@@ -285,7 +231,6 @@ export function VisitMic({
   const setStatus = (phase: Phase) => voice.update(name, phase);
 
   const [preview, setPreview] = useState("");
-  const liveStop = useRef<(() => void) | null>(null);
   const recovery = useRef<(() => void) | null>(null);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -299,7 +244,6 @@ export function VisitMic({
     session.current?.abort();
     session.current = null;
     recorder.current = null;
-    liveStop.current = null;
     recovery.current = null;
     setNotice("");
     setPreview("");
@@ -310,7 +254,7 @@ export function VisitMic({
     reset();
     setError(message);
   }
-  function queueClinic(blob: Blob, signal: AbortSignal) {
+  function queueClinic(blob: Clip, signal: AbortSignal) {
     if (signal.aborted) return;
     recovery.current = null;
     setNotice("");
@@ -334,70 +278,99 @@ export function VisitMic({
     });
   }
 
-  async function startClinic(reason?: string) {
-    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+  async function start() {
+    setError("");
+    if (!navigator.mediaDevices?.getUserMedia) {
       fail(
-        "Use HTTPS or localhost with microphone support, or type your entry.",
+        "Allow microphone access on HTTPS or localhost, or type your entry.",
       );
       return;
     }
     const controller = new AbortController();
     session.current = controller;
     const { signal } = controller;
+    const engine = voice.local ? voice.engine.current : null;
+    let stream: MediaStream | undefined;
     setStatus("opening");
     try {
-      const stream = await openVoiceMicrophone();
+      stream = await openVoiceMicrophone();
       if (signal.aborted) {
         stream.getTracks().forEach((t) => t.stop());
         return;
       }
-      const rec = recordClip(stream, signal);
+      const result = engine?.begin(signal, setPreview);
+      let rec: Capture | undefined;
+      if (engine) {
+        try {
+          rec = await streamClip(stream, signal, engine);
+        } catch {
+          if (signal.aborted) {
+            stream.getTracks().forEach((t) => t.stop());
+            return;
+          }
+          // Some browsers cannot capture at 16 kHz. Decode after Stop.
+        }
+      }
+      rec ??= recordClip(stream, signal);
+      if (signal.aborted) {
+        rec.stop();
+        return;
+      }
       recorder.current = rec;
       started.current = performance.now();
-      if (reason)
-        setNotice(reason + " Clinic is listening. Tap Stop when finished.");
       setStatus("recording");
-      const blob = await rec.clip;
+      const clip = await rec.clip;
       if (signal.aborted) return;
-      if (!blob) fail("Recording failed. Please try again.");
-      else if (reason) confirmClinic(blob, reason, signal);
-      else queueClinic(blob, signal);
+      recorder.current = null;
+      if (!clip) {
+        fail("Recording failed. Check the microphone and try again.");
+        return;
+      }
+      if (!voice.local) {
+        queueClinic(clip, signal);
+        return;
+      }
+      setStatus("finishing");
+      if (engine && result) {
+        if (clip instanceof Blob) {
+          const input = await pcm(clip);
+          if (signal.aborted) return;
+          for (let i = 0; i < input.length; i += 1600) {
+            engine.push(
+              Float32Array.from(input.subarray(i, i + 1600), (v) => v / 32768),
+            );
+          }
+        }
+        engine.finish();
+        const text = await result;
+        if (signal.aborted) return;
+        setPreview("");
+        if (text) {
+          try {
+            apply(text);
+            reset();
+          } catch (err) {
+            fail(err instanceof Error ? err.message : "Please type the entry.");
+          }
+          return;
+        }
+      }
+      confirmClinic(clip, "TinyASR returned no text.", signal);
     } catch {
+      stream?.getTracks().forEach((t) => t.stop());
       if (!signal.aborted)
-        fail(
-          "Microphone unavailable. Allow microphone access or type your entry.",
-        );
+        fail("Check microphone access and try again, or type your entry.");
     }
   }
 
-  async function offerClip(
-    backup: Capture,
-    message: string,
-    signal: AbortSignal,
-  ) {
-    // If Live disconnected mid-sentence the recorder continues until Stop.
-    // The 30-second recording limit applies to the entire original clip.
-    liveStop.current = null;
-    recorder.current = backup;
-    setPreview("");
-    setNotice(message + " Still recording. Tap Stop when finished.");
-    const blob = await backup.clip;
-    if (signal.aborted) return;
-    recorder.current = null;
-    if (!blob) {
-      fail(message + " Try recording in Clinic mode.");
-      return;
-    }
-    confirmClinic(blob, message, signal);
-  }
-
-  function confirmClinic(blob: Blob, message: string, signal: AbortSignal) {
+  function confirmClinic(blob: Clip, message: string, signal: AbortSignal) {
     recorder.current = null;
     setNotice(
       message +
-        " Send this recording to the clinic server? It expires in 60 seconds.",
+        " Use Whisper on the clinic server? Recording expires in 60 seconds.",
     );
     setStatus("recover");
+    const until = Date.now() + 60000;
     const expire = window.setTimeout(() => {
       if (!signal.aborted && recovery.current)
         fail("Recording discarded after one minute.");
@@ -407,72 +380,14 @@ export function VisitMic({
     });
     recovery.current = () => {
       clearTimeout(expire);
+      if (Date.now() >= until) {
+        fail("Recording discarded after one minute.");
+        return;
+      }
       queueClinic(blob, signal);
     };
   }
 
-  function start() {
-    setError("");
-    if (!voice.live) {
-      void startClinic();
-      return;
-    }
-    const controller = new AbortController();
-    session.current = controller;
-    const { signal } = controller;
-    let backup: Capture | undefined;
-    setStatus("opening");
-    try {
-      const stop = startLiveSpeech(voice.locale, voice.local, signal, {
-        listening: (stream) => {
-          started.current = performance.now();
-          if (stream && window.MediaRecorder) {
-            try {
-              backup = recordClip(stream.clone(), signal);
-            } catch {
-              /* Live can still run on browsers without recording support. */
-            }
-          }
-          setStatus("recording");
-        },
-        preview: setPreview,
-        finishing: () => {
-          backup?.stop();
-          setStatus("finishing");
-        },
-        complete: (text) => {
-          reset();
-          try {
-            apply(text);
-          } catch (err) {
-            setError(
-              err instanceof Error ? err.message : "Try recording again.",
-            );
-          }
-        },
-        error: (message, useClinic, listened) => {
-          if (!useClinic) {
-            fail(message);
-            return;
-          }
-          voice.serviceFailed();
-          if (backup) {
-            void offerClip(backup, message, signal);
-          } else if (!listened) {
-            reset();
-            void startClinic(message);
-          } else {
-            fail(message + " Record again using Clinic.");
-          }
-        },
-      });
-      if (!signal.aborted && !recorder.current) liveStop.current = stop;
-    } catch {
-      reset();
-      voice.serviceFailed();
-      void startClinic("The browser could not start live speech.");
-    }
-  }
   function apply(text: string) {
     const input = region.current!.closest("form")!.elements.namedItem(name) as
       HTMLInputElement | HTMLTextAreaElement;
@@ -495,22 +410,18 @@ export function VisitMic({
   return (
     <div className="voice-field" ref={region}>
       {children}
-      {/* The service can finish on a pause just before the user taps Stop.
-          Keep Discard away from the Stop target so the clip survives that tap. */}
+
       {!working && (
         <button
           type="button"
           className={"icon field-mic" + (recording ? " recording" : "")}
           title={action}
           aria-label={action}
-          disabled={
-            status === "idle" && (locked || voice.checking || voice.installing)
-          }
+          disabled={status === "idle" && locked}
           onClick={
             recording
               ? () => {
-                  if (liveStop.current) liveStop.current();
-                  else recorder.current?.stop();
+                  recorder.current?.stop();
                 }
               : start
           }
@@ -539,9 +450,12 @@ export function VisitMic({
       )}
       {recording &&
         !notice &&
-        (voice.live ? (
+        (voice.local ? (
           <small className="speech-preview" role="status">
-            {preview || "Listening…"}
+            {preview ||
+              (voice.state === "failed"
+                ? "Listening… Tap Stop to use Clinic or discard."
+                : "Listening…")}
           </small>
         ) : mobile && recorder.current ? (
           <RecordingMeter

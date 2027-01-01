@@ -1,6 +1,6 @@
 part of 'visits.dart';
 
-// Microphone capture runs independently of the serialized local Whisper queue.
+// TinyASR runs on the phone, independently of the clinic's Whisper queue.
 // Field-specific request IDs prevent late results replacing a newer recording.
 class _Voice {
   _Voice({required this.refresh, required this.apply});
@@ -8,6 +8,10 @@ class _Voice {
   final void Function(String key, String text) apply;
   final phases = <String, String>{}, errors = <String, String>{};
   final _jobs = <String, Object>{};
+  // Only hold audio in this editor. A queued job looks it up by field so
+  // cancellation releases the clip even if another upload is still running.
+  final _clips = <String, ({Uint8List pcm, String lang})>{};
+  final _offers = <String, ({Timer timer, DateTime until, String reason})>{};
   Future<void> _tail = Future.value();
   Timer? meter, limit;
   String? active;
@@ -21,9 +25,7 @@ class _Voice {
   bool _fallback = false;
   bool get pending => phases.isNotEmpty;
   bool get capturing => active != null;
-  void _finish(String key, [String? error]) {
-    _jobs.remove(key);
-    phases.remove(key);
+  void _releaseMic(String key) {
     if (active == key) {
       final id = _liveId;
       if (id != null) Native.detachLive(id);
@@ -35,6 +37,14 @@ class _Voice {
       limit?.cancel();
       watch.stop();
     }
+  }
+
+  void _finish(String key, [String? error]) {
+    _jobs.remove(key);
+    phases.remove(key);
+    _offers.remove(key)?.timer.cancel();
+    _clips.remove(key);
+    _releaseMic(key);
     if (error != null) errors[key] = error;
     if (!disposed) refresh();
   }
@@ -55,7 +65,7 @@ class _Voice {
         final accepted = await Native.startLive(
           id,
           lang == 'hi' ? 'hi-IN' : 'en-IN',
-          (type, text) => _event(key, id, type, text),
+          (type, text, pcm) => _event(key, id, type, text, pcm),
         );
         if (_jobs[key] != job || _liveId != id || phases[key] != 'opening')
           return;
@@ -63,8 +73,7 @@ class _Voice {
           _listening(key, job);
           return;
         }
-        // Unavailable before any speech was captured. Never replay live
-        // dictation to the server on errors or a missing final transcript.
+        // Still allow capture if TinyASR could not start. Ask before upload.
         limit?.cancel();
         Native.detachLive(id);
         _liveId = null;
@@ -80,7 +89,7 @@ class _Voice {
     } catch (e) {
       if (_jobs[key] != job) return;
       if (_liveId != null) {
-        _failLive(key, e is ApiError ? e.message : 'Live speech unavailable.');
+        _failLive(key, e is ApiError ? e.message : 'TinyASR unavailable.');
       } else {
         _finish(
           key,
@@ -120,16 +129,30 @@ class _Voice {
   void _deadline(String key, int id, int seconds) {
     limit?.cancel();
     limit = Timer(Duration(seconds: seconds), () {
-      if (_liveId == id) _failLive(key, 'Live speech timed out.');
+      if (_liveId == id) _failLive(key, 'TinyASR timed out.');
     });
   }
 
   void _failLive(String key, String message) {
     unawaited(Native.cancelLive(_liveId!).catchError((_) {}));
-    _finish(key, '$message Try again in Clinic mode.');
+    if (_clips.containsKey(key)) {
+      _offer(key, message);
+    } else {
+      _finish(key, '$message Try again in Clinic mode.');
+    }
   }
 
-  void _event(String key, int id, String type, String text) {
+  void _remember(String key, Uint8List? pcm) {
+    // Mono, 16-bit, 16 kHz, between 250 ms and the 30-second recorder limit.
+    if (pcm != null &&
+        pcm.length.isEven &&
+        pcm.length >= 8000 &&
+        pcm.length <= 960000) {
+      _clips[key] = (pcm: pcm, lang: language);
+    }
+  }
+
+  void _event(String key, int id, String type, String text, Uint8List? pcm) {
     if (disposed || _liveId != id || active != key) return;
     switch (type) {
       case 'ready':
@@ -141,9 +164,11 @@ class _Voice {
           refresh();
         }
       case 'end':
+        _remember(key, pcm);
         if (phases[key] != 'stopping') _stopping(key);
       case 'final':
         if (text.trim().isEmpty) {
+          _remember(key, pcm);
           _failLive(key, 'No speech detected.');
           return;
         }
@@ -154,7 +179,8 @@ class _Voice {
           _finish(key, e.message);
         }
       case 'error':
-        _failLive(key, text.isEmpty ? 'Live speech unavailable.' : text);
+        _remember(key, pcm);
+        _failLive(key, text.isEmpty ? 'TinyASR unavailable.' : text);
     }
   }
 
@@ -163,53 +189,92 @@ class _Voice {
     meter?.cancel();
     limit?.cancel();
     watch.stop();
-    if (_liveId != null) _deadline(key, _liveId!, 8);
+    if (_liveId != null) _deadline(key, _liveId!, 20);
     refresh();
   }
 
   Future<void> stop() async {
     final key = active;
     if (key == null || phases[key] != 'recording') return;
-    final job = _jobs[key], lang = language, id = _liveId;
+    final job = _jobs[key], id = _liveId;
     _stopping(key);
     if (id != null) {
       try {
-        await Native.stopLive(id);
+        final pcm = await Native.stopLive(id);
+        if (_liveId == id) _remember(key, pcm);
       } catch (_) {
-        if (_liveId == id) _failLive(key, 'Live speech interrupted.');
+        if (_liveId == id) _failLive(key, 'TinyASR was interrupted.');
       }
       return;
     }
     try {
       final pcm = await Native.stopRecording();
       if (_jobs[key] != job) return;
-      active = null;
-      _fallback = false;
-      if (pcm.length < 8000) {
-        _finish(key, 'Recording too short. Please try again.');
-        return;
+      _remember(key, pcm);
+      if (!_clips.containsKey(key)) {
+        _finish(key, 'Could not use this recording. Please try again.');
+      } else if (_fallback) {
+        _offer(key, 'TinyASR unavailable.');
+      } else {
+        _releaseMic(key);
+        _queueClinic(key);
       }
-      phases[key] = 'queued';
-      refresh();
-      _tail = _tail.then((_) async {
-        if (_jobs[key] != job) return;
-        phases[key] = 'processing';
-        refresh();
-        try {
-          final text = await api.transcribe(pcm, lang);
-          if (_jobs[key] == job) {
-            apply(key, text);
-            _finish(key);
-          }
-        } catch (e) {
-          if (_jobs[key] == job)
-            _finish(key, e is FormatException ? e.message : e.toString());
-        }
-      });
     } catch (_) {
       if (_jobs[key] == job)
         _finish(key, 'Recording failed. Please try again.');
     }
+  }
+
+  void _offer(String key, String reason) {
+    _releaseMic(key);
+    phases[key] = 'recover';
+    const ttl = Duration(seconds: 60);
+    _offers[key] = (
+      reason: reason,
+      until: DateTime.now().add(ttl),
+      timer: Timer(ttl, () => _expire(key)),
+    );
+    refresh();
+  }
+
+  void _expire(String key) {
+    if (_offers.containsKey(key))
+      _finish(key, 'Recording discarded after one minute.');
+  }
+
+  void _accept(String key) {
+    final offer = _offers[key];
+    if (offer == null) return;
+    // Android may suspend the expiry timer while the app is in the background.
+    if (!DateTime.now().isBefore(offer.until)) {
+      _expire(key);
+      return;
+    }
+    _offers.remove(key)!.timer.cancel();
+    _queueClinic(key);
+  }
+
+  void _queueClinic(String key) {
+    final job = _jobs[key]!;
+    phases[key] = 'queued';
+    refresh();
+    _tail = _tail.then((_) async {
+      if (_jobs[key] != job) return;
+      phases[key] = 'processing';
+      refresh();
+      try {
+        final clip = _clips.remove(key)!;
+        final text = await api.transcribe(clip.pcm, clip.lang);
+        if (_jobs[key] == job) {
+          apply(key, text);
+          _finish(key);
+        }
+      } catch (e) {
+        if (_jobs[key] == job) {
+          _finish(key, e is FormatException ? e.message : e.toString());
+        }
+      }
+    });
   }
 
   void cancel(String key) {
@@ -241,12 +306,36 @@ class _Voice {
 
   Widget message(String key) {
     final live = active == key && _liveId != null;
+    final offer = _offers[key];
+    if (offer != null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '${offer.reason} Send this recording to the clinic server for Whisper transcription? It expires in 60 seconds.',
+            style: _small,
+          ),
+          Wrap(
+            children: [
+              TextButton(
+                onPressed: () => _accept(key),
+                child: const Text('Use Clinic'),
+              ),
+              TextButton(
+                onPressed: () => cancel(key),
+                child: const Text('Discard'),
+              ),
+            ],
+          ),
+        ],
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (active == key && _fallback)
           const Text(
-            'Live unavailable. Using Clinic for this recording.',
+            'TinyASR unavailable. Choose whether to send this clip after Stop.',
             style: _small,
           ),
         _status(key, live),
@@ -302,7 +391,7 @@ class _Voice {
               ),
             ),
           ),
-          if (live)
+          if (live || _fallback)
             IconButton(
               tooltip: 'Discard dictation ${_clinical[key]}',
               onPressed: () => cancel(key),
@@ -325,6 +414,12 @@ class _Voice {
             'queued' => 'Waiting to transcribe…',
             _ => 'Transcribing…',
           }, style: _small),
+        ),
+        IconButton(
+          tooltip: 'Discard dictation ${_clinical[key]}',
+          onPressed: () => cancel(key),
+          icon: const Icon(Icons.close, size: 18, color: muted),
+          visualDensity: VisualDensity.compact,
         ),
       ],
     );

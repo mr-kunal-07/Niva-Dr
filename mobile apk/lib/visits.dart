@@ -166,8 +166,8 @@ class _EditorState extends State<_Editor> with WidgetsBindingObserver {
     });
     try {
       final Json d = await api.get(draftPath);
-      // If preference storage fails, keep recordings on the clinic route.
-      liveSpeech = await Native.dictationMode().catchError((_) => false);
+      // Keep audio on the phone unless the doctor opts into the server.
+      liveSpeech = await Native.dictationMode().catchError((_) => true);
       if (!mounted) return;
       draftVersion = d['version'];
       final Json? v = draftVersion > 0 ? d['fields'] : widget.editing;
@@ -607,11 +607,7 @@ class _EditorState extends State<_Editor> with WidgetsBindingObserver {
   Widget textField(String key) {
     final title = _clinical[key]!;
     final phase = voice.phases[key], recording = phase == 'recording';
-    final label = recording
-        ? 'Stop recording'
-        : phase == null
-        ? 'Dictate'
-        : 'Discard dictation';
+    final label = recording ? 'Stop recording' : 'Dictate';
     return Column(
       key: _key(key),
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -637,31 +633,27 @@ class _EditorState extends State<_Editor> with WidgetsBindingObserver {
                 ? 'Treatment, dosage and duration'
                 : null,
             hintMaxLines: 2,
-            suffixIcon: IconButton(
-              icon: Icon(
-                recording
-                    ? Icons.stop_rounded
-                    : phase == null
-                    ? Icons.mic_none_outlined
-                    : Icons.close,
-                size: 21,
-              ),
-              color: recording ? _red : green,
-              tooltip: '$label $title',
-              onPressed:
-                  busy || picking || phase == null && voice.active != null
-                  ? null
-                  : () {
-                      if (recording) {
-                        voice.stop();
-                      } else if (phase != null) {
-                        voice.cancel(key);
-                      } else {
-                        FocusManager.instance.primaryFocus?.unfocus();
-                        voice.start(key, language, live: liveSpeech);
-                      }
-                    },
-            ),
+            // Do not swap Stop for Discard at the same tap target.
+            suffixIcon: phase != null && !recording
+                ? null
+                : IconButton(
+                    icon: Icon(
+                      recording ? Icons.stop_rounded : Icons.mic_none_outlined,
+                      size: 21,
+                    ),
+                    color: recording ? _red : green,
+                    tooltip: '$label $title',
+                    onPressed: busy || picking || !recording && voice.capturing
+                        ? null
+                        : () {
+                            if (recording) {
+                              voice.stop();
+                            } else {
+                              FocusManager.instance.primaryFocus?.unfocus();
+                              voice.start(key, language, live: liveSpeech);
+                            }
+                          },
+                  ),
           ),
         ),
         if (phase != null) voice.message(key),
@@ -947,10 +939,10 @@ class _EditorState extends State<_Editor> with WidgetsBindingObserver {
                       }
                     },
               borderRadius: BorderRadius.circular(8),
-              constraints: const BoxConstraints(minWidth: 58, minHeight: 40),
+              constraints: const BoxConstraints(minWidth: 68, minHeight: 40),
               selectedColor: green,
               fillColor: mint,
-              children: const [Text('Live'), Text('Clinic')],
+              children: const [Text('TinyASR'), Text('Clinic')],
             ),
             _space,
             Expanded(
@@ -966,10 +958,10 @@ class _EditorState extends State<_Editor> with WidgetsBindingObserver {
         const SizedBox(height: 4),
         Text(
           live
-              ? 'Live uses Android speech and may send audio to its provider.'
+              ? 'TinyASR transcribes on this phone. Check medicine names and doses.'
               : auto
-              ? 'Auto uses Clinic to detect the language on the server.'
-              : 'Clinic sends audio to the clinic server for transcription.',
+              ? 'Auto sends audio to the clinic server. Whisper detects the language.'
+              : 'Clinic sends audio to the clinic server for Whisper transcription.',
           style: _small,
         ),
       ],

@@ -4,7 +4,13 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+val speechBuild = rootProject.file("../build/tinyasr")
+
 android {
+    sourceSets.getByName("main") {
+        assets.srcDir(speechBuild.resolve("assets"))
+        jniLibs.srcDir(speechBuild.resolve("jniLibs"))
+    }
     namespace = "in.nivaclinic.niva_clinic"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
@@ -53,4 +59,14 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+tasks.named("preBuild") {
+    doFirst {
+        val files = listOf("arm64-v8a", "armeabi-v7a", "x86_64").map { "jniLibs/$it/libniva_asr.so" } +
+            listOf("en-ru-uk.tzf", "hi-mr-ur.tzf", "silero_vad.onnx", "NOTICE.txt").map { "assets/tinyasr/$it" }
+        check(files.all { speechBuild.resolve(it).isFile }) {
+            "Missing TinyASR assets. Run Build TinyASR.ps1 in mobile apk before assembling the app."
+        }
+    }
 }

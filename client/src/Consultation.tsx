@@ -398,7 +398,7 @@ function Editor({
             aria-label="Speech language"
             className="mic-language"
             value={language}
-            disabled={busy || voice.capturing || voice.installing}
+            disabled={busy || voice.capturing}
             onChange={(e) => setLanguage(e.target.value)}
           >
             <option value="en">English (IN)</option>
@@ -410,49 +410,38 @@ function Editor({
           <div className="voice-mode">
             <select
               aria-label="Dictation mode"
-              value={voice.live ? "live" : "clinic"}
-              disabled={
-                busy || voice.capturing || voice.installing || !voice.canGoLive
-              }
-              onChange={(e) => voice.chooseLive(e.target.value === "live")}
+              value={voice.local ? "tiny" : "clinic"}
+              disabled={busy || voice.capturing || language === "auto"}
+              onChange={(e) => voice.chooseLocal(e.target.value === "tiny")}
             >
-              <option value="live">Live</option>
+              <option value="tiny">TinyASR</option>
               <option value="clinic">Clinic</option>
             </select>
-            <small>
-              {voice.installing
-                ? "Installing offline speech…"
-                : voice.live && voice.local
-                  ? "Live speech runs on this device. Pause or tap Stop to finish."
-                  : voice.live
-                    ? "Live stops on a pause. Your browser may send audio to its speech provider."
-                    : voice.failed
-                      ? "Clinic is active because the browser speech service failed. Select Live to retry."
-                      : language === "auto"
-                        ? "Auto detects the language on the clinic server."
-                        : voice.canGoLive
-                          ? "The clinic server transcribes recordings after Stop."
-                          : "This browser uses the clinic server after Stop."}
-              {(voice.live || voice.failed) &&
-                !voice.installing &&
-                (voice.pack === "downloadable" ||
-                  voice.pack === "downloading" ||
-                  voice.pack === "failed") && (
-                  <>
-                    {" "}
-                    {voice.pack === "failed" && "Download failed. "}
-                    <button
-                      type="button"
-                      className="link"
-                      disabled={busy || voice.capturing}
-                      onClick={voice.install}
-                    >
-                      {voice.pack === "failed"
-                        ? "Retry offline setup"
-                        : "Set up offline speech"}
-                    </button>
-                  </>
-                )}
+            <small role="status">
+              {!voice.local ? (
+                language === "auto" ? (
+                  "Whisper detects the language on the clinic server."
+                ) : (
+                  "Clinic sends audio to the clinic server for Whisper transcription."
+                )
+              ) : voice.state === "ready" ? (
+                "TinyASR runs on this device. Check medicine names and doses."
+              ) : voice.state === "loading" ? (
+                "Loading TinyASR… You can start recording now."
+              ) : (
+                <>
+                  TinyASR unavailable. Choose Clinic for Whisper or{" "}
+                  <button
+                    type="button"
+                    className="link"
+                    disabled={busy || voice.capturing}
+                    onClick={voice.retry}
+                  >
+                    Retry TinyASR
+                  </button>
+                  .
+                </>
+              )}
             </small>
           </div>
           <ErrorBox error={failure} />

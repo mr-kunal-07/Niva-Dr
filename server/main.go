@@ -105,6 +105,20 @@ func (a *app) handler(dir string) http.Handler {
 			http.Error(w, "Method not allowed", 405)
 			return
 		}
+		// TinyASR executes in its own worker. Keep the page's policy unchanged.
+		path := r.URL.Path
+		if strings.HasPrefix(path, "/assets/tinyWorker-") && strings.HasSuffix(path, ".js") && strings.Count(path, "/") == 2 {
+			w.Header().Set("Content-Security-Policy", "default-src 'none'; connect-src 'self'; script-src 'self' 'wasm-unsafe-eval'")
+		}
+		switch path {
+		case "/tinyasr/en-ru-uk.tzf.gz", "/tinyasr/hi-mr-ur.tzf.gz", "/tinyasr/silero_vad.onnx.gz", "/tinyasr/tinyasr.wasm":
+			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(3 * time.Minute))
+			// The compressed file itself is hashed, then decompressed by the worker.
+			w.Header().Set("Content-Type", "application/octet-stream")
+			if len(r.URL.Query().Get("v")) == 64 {
+				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			}
+		}
 		if strings.Contains(r.URL.Path, ".") {
 			assets.ServeHTTP(w, r)
 			return

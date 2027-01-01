@@ -29,6 +29,11 @@ foreach ($key in 'NIVA_KEYSTORE','NIVA_KEY_PASSWORD','JAVA_TOOL_OPTIONS','JAVA_H
 }
 Push-Location -LiteralPath $PSScriptRoot
 try {
+    $voiceOptions = @()
+    if ($Offline) { $voiceOptions += '--offline' }
+    & node --use-system-ca (Join-Path $PSScriptRoot '../client/prepare-voice.mjs') @voiceOptions
+    if ($LASTEXITCODE) { throw 'Could not prepare verified speech assets.' }
+    & (Join-Path $PSScriptRoot 'Build TinyASR.ps1') -Offline:$Offline
     $localJdk = "$env:USERPROFILE\dev\jdk-21.0.12.1+1"
     if (Test-Path "$localJdk\bin\keytool.exe") { $env:JAVA_HOME = $localJdk }
     if (!$env:JAVA_HOME) { throw 'Set JAVA_HOME to your JDK 21 installation.' }

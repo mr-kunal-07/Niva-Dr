@@ -416,7 +416,7 @@ class Native {
   static Future<bool> startLive(
     int id,
     String locale,
-    void Function(String type, String text) event,
+    void Function(String type, String text, Uint8List? pcm) event,
   ) async {
     _liveId = id;
     _channel.setMethodCallHandler((call) async {
@@ -426,7 +426,12 @@ class Native {
           args['id'] == id &&
           _liveId == id &&
           args['type'] is String) {
-        event(args['type'], args['text'] is String ? args['text'] : '');
+        final pcm = args['pcm'];
+        event(
+          args['type'],
+          args['text'] is String ? args['text'] : '',
+          pcm is Uint8List ? pcm : null,
+        );
       }
     });
     try {
@@ -442,7 +447,7 @@ class Native {
     _channel.setMethodCallHandler(null);
   }
 
-  static Future<void> stopLive(int id) => _call('liveStop', {'id': id});
+  static Future<Uint8List?> stopLive(int id) => _call('liveStop', {'id': id});
   static Future<void> cancelLive(int id) => _call('liveCancel', {'id': id});
 }
 

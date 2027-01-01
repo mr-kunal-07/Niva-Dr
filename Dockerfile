@@ -3,6 +3,9 @@ FROM node:24-bookworm-slim AS ui
 WORKDIR /src/client
 COPY client/package.json client/package-lock.json ./
 RUN npm ci --no-audit --no-fund
+COPY client/prepare-voice.mjs ./
+COPY client/src/tinyAssets.json ./src/
+RUN node prepare-voice.mjs
 COPY client/ ./
 RUN npm run build
 
@@ -42,8 +45,8 @@ RUN test -x /opt/voice/whisper-cli && go test -count=1 -v ./... && go build -tri
 # Pin the signed release served by Profile. Keep signing material out of the image.
 FROM voice AS installer
 WORKDIR /tmp
-RUN curl --proto '=https' --proto-redir '=https' -fLsS --retry 3 https://github.com/mr-kunal-07/Niva-Dr/releases/download/v1.0.3/Niva-Clinic.apk -o Niva-Clinic.apk \
-    && echo "de7c2efd97472a99177148875ed249b2e716725f0901b192cbaa5482fbcd622a  Niva-Clinic.apk" | sha256sum -c -
+RUN curl --proto '=https' --proto-redir '=https' -fLsS --retry 3 https://github.com/mr-kunal-07/Niva-Dr/releases/download/v1.0.4/Niva-Clinic.apk -o Niva-Clinic.apk \
+    && echo "c15ac88c6056bdd3d4bfdcae5f96f0540344b53d7fb77a975ae0afa81ac0e644  Niva-Clinic.apk" | sha256sum -c -
 
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libstdc++6 \

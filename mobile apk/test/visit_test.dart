@@ -55,6 +55,7 @@ class _Clinic extends Api {
   Completer<void>? pause;
   final transcriptions = <Completer<String>>[];
   final audio = <String>[];
+  final clips = <Uint8List>[];
   @override
   Future<dynamic> get(String path) async {
     if (path == 'patients/p/draft') return draft;
@@ -126,6 +127,7 @@ class _Clinic extends Api {
   @override
   Future<String> transcribe(Uint8List pcm, String language) async {
     audio.add(language);
+    clips.add(pcm);
     final result = Completer<String>();
     transcriptions.add(result);
     return result.future;
@@ -142,16 +144,20 @@ late _Clinic clinic;
 final _calls = <MethodCall>[];
 bool _liveAvailable = false;
 bool _preferLive = true;
+Uint8List? _liveBackup;
+bool _preferenceFailure = false;
 const _channel = MethodChannel('in.nivaclinic/bridge');
 Future<dynamic> _bridge(MethodCall call) async {
   _calls.add(call);
   switch (call.method) {
     case 'dictationMode':
+      if (_preferenceFailure) throw PlatformException(code: 'unavailable');
       if (call.arguments != null) _preferLive = call.arguments['live'];
       return _preferLive;
     case 'liveStart':
       return _liveAvailable;
     case 'liveStop':
+      return _liveBackup;
     case 'liveCancel':
       return null;
     case 'pick':
@@ -267,12 +273,18 @@ Future<void> _speech(
   int id,
   String type, [
   String text = '',
+  Uint8List? pcm,
 ]) async {
   await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
       .handlePlatformMessage(
         _channel.name,
         _channel.codec.encodeMethodCall(
-          MethodCall('liveSpeech', {'id': id, 'type': type, 'text': text}),
+          MethodCall('liveSpeech', {
+            'id': id,
+            'type': type,
+            'text': text,
+            if (pcm != null) 'pcm': pcm,
+          }),
         ),
         (_) {},
       );
@@ -287,6 +299,8 @@ void main() {
     _calls.clear();
     _liveAvailable = false;
     _preferLive = true;
+    _preferenceFailure = false;
+    _liveBackup = null;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(_channel, _bridge);
   });
@@ -484,13 +498,10 @@ void main() {
   testWidgets(
     'Dictate while a different field transcribes, drop cancelled text',
     (t) async {
+      _preferLive = false;
       await _show(t, width: 320);
       await _voice(t, 'Dictate Reason for visit');
       expect(find.text('Listening'), findsOneWidget);
-      expect(
-        find.textContaining('Live unavailable. Using Clinic'),
-        findsOneWidget,
-      );
       await _voice(t, 'Stop recording Reason for visit');
       expect(find.text('Transcribing…'), findsOneWidget);
       await _voice(t, 'Dictate Treatment and medicines');
@@ -513,12 +524,12 @@ void main() {
   );
 
   testWidgets(
-    'Live preview stays out of drafts and final words append once to the latest edit',
+    'TinyASR preview stays out of drafts and final words append once to the latest edit',
     (t) async {
       _liveAvailable = true;
       await _show(t, width: 320);
       expect(
-        find.textContaining('may send audio to its provider'),
+        find.textContaining('TinyASR transcribes on this phone'),
         findsOneWidget,
       );
       await _voice(t, 'Dictate Reason for visit');
@@ -546,7 +557,7 @@ void main() {
   );
 
   testWidgets(
-    'Hindi Live handles cancellation, stale callbacks and automatic end of speech',
+    'Hindi TinyASR handles cancellation, stale callbacks and automatic end of speech',
     (t) async {
       _liveAvailable = true;
       await _show(t);
@@ -574,7 +585,7 @@ void main() {
   );
 
   testWidgets(
-    'Live timeout and errors never replay or save a partial transcript',
+    'TinyASR timeout and errors without PCM never upload or save a partial transcript',
     (t) async {
       _liveAvailable = true;
       await _show(t);
@@ -582,8 +593,8 @@ void main() {
       final old = _liveSession;
       await _speech(t, old, 'partial', 'temporary');
       await _voice(t, 'Stop recording Reason for visit');
-      await t.pump(const Duration(seconds: 9));
-      expect(find.textContaining('Live speech timed out.'), findsOneWidget);
+      await t.pump(const Duration(seconds: 21));
+      expect(find.textContaining('TinyASR timed out.'), findsOneWidget);
       await _voice(t, 'Dictate Reason for visit');
       await _speech(t, old, 'final', 'late');
       await _speech(t, _liveSession, 'error', 'No speech detected.');
@@ -594,7 +605,89 @@ void main() {
     },
   );
 
-  testWidgets('Auto and explicit Clinic bypass Android speech', (t) async {
+  testWidgets(
+    'TinyASR failure keeps the clip local until the doctor chooses Clinic',
+    (t) async {
+      _liveAvailable = true;
+      await _show(t, width: 320);
+      await _voice(t, 'Dictate Reason for visit');
+      final id = _liveSession;
+      await _speech(t, id, 'partial', 'unfinished');
+      await _voice(t, 'Stop recording Reason for visit');
+      final pcm = Uint8List(16000)..[5] = 161;
+      await _speech(t, id, 'error', 'Could not finish.', pcm);
+      await _speech(t, id, 'final', 'too late');
+      expect(find.text('unfinished'), findsNothing);
+      expect(find.text('too late'), findsNothing);
+      expect(find.textContaining('expires in 60 seconds'), findsOneWidget);
+      expect(clinic.audio, isEmpty);
+      expect(clinic.drafts, isEmpty);
+      await _type(t, _field('Symptoms or follow-up reason'), 'typed');
+      await _tap(t, 'English (IN)');
+      await _press(t, find.text('हिन्दी').last);
+      // A second local recording can continue while the first clip is offered.
+      await _voice(t, 'Dictate Treatment and medicines');
+      await _speech(t, _liveSession, 'final', 'दवा');
+      expect(clinic.audio, isEmpty);
+      final use = find.text('Use Clinic');
+      await t.ensureVisible(use);
+      await t.pump();
+      await t.tap(use);
+      await t.pump();
+      expect(clinic.audio, ['en']);
+      expect(clinic.clips.single, orderedEquals(pcm));
+      expect(find.text('Use Clinic'), findsNothing);
+      clinic.transcriptions.single.complete('recovered');
+      await t.pumpAndSettle();
+      expect(find.text('typed recovered'), findsOneWidget);
+      expect(find.text('दवा'), findsOneWidget);
+      await _tap(t, 'Save visit');
+      expect(clinic.saved!['complaint'], 'typed recovered');
+      expect(clinic.saved!['treatment'], 'दवा');
+    },
+  );
+
+  testWidgets(
+    'An empty result can be discarded and a timeout offer expires without upload',
+    (t) async {
+      _liveAvailable = true;
+      _liveBackup = Uint8List(32000);
+      await _show(t);
+      await _voice(t, 'Dictate Reason for visit');
+      await _voice(t, 'Stop recording Reason for visit');
+      await _speech(t, _liveSession, 'final', ' ');
+      expect(find.text('Use Clinic'), findsOneWidget);
+      await _tap(t, 'Discard');
+      expect(find.text('Use Clinic'), findsNothing);
+      await _voice(t, 'Dictate Reason for visit');
+      await _voice(t, 'Stop recording Reason for visit');
+      await t.pump(const Duration(seconds: 21));
+      expect(find.textContaining('TinyASR timed out'), findsOneWidget);
+      expect(find.text('Use Clinic'), findsOneWidget);
+      await t.pump(const Duration(seconds: 61));
+      expect(find.text('Use Clinic'), findsNothing);
+      expect(find.textContaining('discarded after one minute'), findsOneWidget);
+      expect(clinic.audio, isEmpty);
+      expect(clinic.drafts, isEmpty);
+    },
+  );
+
+  testWidgets('Missing TinyASR or mode preference never silently sends audio', (
+    t,
+  ) async {
+    _preferenceFailure = true;
+    await _show(t);
+    await _voice(t, 'Dictate Treatment and medicines');
+    expect(find.textContaining('TinyASR unavailable.'), findsOneWidget);
+    expect(find.text('Listening'), findsOneWidget);
+    await _voice(t, 'Stop recording Treatment and medicines');
+    expect(find.text('Use Clinic'), findsOneWidget);
+    expect(clinic.audio, isEmpty);
+    await _tap(t, 'Discard');
+    expect(clinic.audio, isEmpty);
+  });
+
+  testWidgets('Auto and explicit Clinic bypass TinyASR', (t) async {
     _liveAvailable = true;
     await _show(t);
     await _tap(t, 'English (IN)');
@@ -614,7 +707,7 @@ void main() {
     expect(clinic.audio, ['auto', 'en']);
     expect(_calls.any((c) => c.method == 'liveStart'), isFalse);
   });
-  testWidgets('A saved Clinic choice keeps Live off on the next visit', (
+  testWidgets('A saved Clinic choice keeps TinyASR off on the next visit', (
     t,
   ) async {
     _preferLive = false;

@@ -1,6 +1,7 @@
 **
 !Dockerfile
 !client/
+!client/prepare-voice.mjs
 !client/package.json
 !client/package-lock.json
 !client/tsconfig.json
@@ -8,6 +9,8 @@
 !client/index.html
 !client/public/
 !client/public/**
+client/public/tinyasr/*.gz
+client/public/tinyasr/*.wasm
 !client/src/
 !client/src/**
 !server/
