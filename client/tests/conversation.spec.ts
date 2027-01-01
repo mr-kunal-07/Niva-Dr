@@ -121,12 +121,12 @@ for (const width of [1360, 320]) {
       await p
         .getByLabel("Consultation transcript", { exact: true })
         .fill(transcript);
-      await expect(button("Format conversation")).toBeDisabled();
+      await expect(button("Generate report")).toBeDisabled();
       await p.getByLabel("Everyone agrees to recording").check();
       await clipped("Record conversation");
       expect(formatted).toHaveLength(0);
-      await button("Format conversation").click();
-      const draft = dialog("Review prescription draft");
+      await button("Generate report").click();
+      const draft = dialog("Consultation report");
       await expect(draft).toBeVisible();
       expect(formatted.map((text) => JSON.parse(text))).toEqual([
         { transcript, consent: true },
@@ -143,7 +143,7 @@ for (const width of [1360, 320]) {
       await expect(
         draft.getByLabel("Review Advice and precautions"),
       ).toHaveValue("Drink water.");
-      await clipped("Review prescription draft");
+      await clipped("Consultation report");
       await p.screenshot({ path: test.info().outputPath("review.png") });
       await draft.getByText("Compare with transcript").click();
       const original = draft.getByLabel("Original conversation");
@@ -176,6 +176,28 @@ for (const width of [1360, 320]) {
       await button("Save visit").click();
       await expect(dialog("Prescription")).toBeVisible();
       await clipped("Prescription");
+      const reportButton = dialog("Prescription").getByRole("button", {
+        name: "Download visit report PDF",
+      });
+      await expect(reportButton).toBeEnabled();
+      const [reportItem] = await Promise.all([
+        p.waitForEvent("download"),
+        reportButton.click(),
+      ]);
+      const reportPDF = await PDFDocument.load(
+        await readFile((await reportItem.path())!),
+      );
+      expect(reportPDF.getTitle()).toBe("Consultation report");
+      expect(reportItem.suggestedFilename()).toMatch(/^Visit-report-/);
+      const printedReport = await p.evaluate(() =>
+        (window as any).pdfLabels.join(" "),
+      );
+      expect(printedReport).toContain("Reason for visit");
+      expect(printedReport).toContain("Cough.");
+      expect(printedReport).toContain("Reviewed instruction A");
+      expect(printedReport).not.toMatch(
+        /Private note|old tablet|Sample-X|Thank you|Patient:|Doctor:/,
+      );
       const download = button("Download prescription PDF");
       await expect(download).toBeEnabled();
       const [item] = await Promise.all([
@@ -221,6 +243,128 @@ for (const width of [1360, 320]) {
       );
       expect(external).toEqual([]);
       expect(errors).toEqual([]);
+      if (width === 320) {
+        await button("Record visit").click();
+        await button("Record conversation").click();
+        await p.getByLabel("Everyone agrees to recording").check();
+        await p
+          .getByLabel("Consultation transcript", { exact: true })
+          .fill("Patient: I have a headache.");
+        await button("Generate report").click();
+        await expect(
+          draft.getByLabel("Review Treatment and medicines"),
+        ).toHaveValue("");
+        await draft.getByRole("checkbox").check();
+        await button("Apply to visit").click();
+        await button("Save visit").click();
+        const noRx = dialog("Visit report");
+        await expect(noRx).toBeVisible();
+        await expect(noRx.getByText("Download visit report PDF")).toBeVisible();
+        await expect(
+          noRx.getByRole("button", { name: "Download prescription PDF" }),
+        ).toHaveCount(0);
+        await expect(
+          noRx.getByRole("button", { name: "Share on WhatsApp" }),
+        ).toHaveCount(0);
+        await button("Done").click();
+      }
     },
   );
 }
+
+test("Gemini report consent tracks this transcript and failures allow manual review", async ({
+  page: p,
+}) => {
+  await p.setViewportSize({ width: 360, height: 720 });
+  let sends = 0;
+  await p.route("**/api/**", async (route) => {
+    const r = route.request(),
+      path = new URL(r.url()).pathname;
+    if (path === "/api/consultation-assistant") {
+      if (r.method() === "GET")
+        return route.fulfill({
+          json: { enabled: true, provider: "Gemini", external: true },
+        });
+      sends++;
+      expect(r.postDataJSON()).toEqual({
+        consent: true,
+        geminiConsent: true,
+        transcript: "Patient: Cough.",
+      });
+      if (sends === 1)
+        return route.fulfill({ status: 502, json: { error: "Test outage" } });
+      return route.fulfill({
+        json: {
+          provider: "Gemini",
+          complaint: "Cough.",
+          notes: "",
+          advice: "",
+          medicines: [],
+          warnings: [],
+        },
+      });
+    }
+    if (path === "/api/session")
+      return route.fulfill({ json: { user: { email: "doc@example.test" } } });
+    if (path === "/api/patients/demo")
+      return route.fulfill({
+        json: {
+          patient: {
+            id: "demo",
+            number: 1002,
+            name: "Fictional visit",
+            dob: "1992-04-12",
+            gender: "Unspecified",
+            phone: "9000000000",
+            createdAt: new Date().toISOString(),
+            visitCount: 0,
+          },
+          visits: [],
+        },
+      });
+    return route.fulfill({
+      json: {
+        version: 0,
+        items: [],
+        clinicName: "Demo Clinic",
+        appointments: [],
+        templates: [],
+        suggestions: [],
+        channels: {},
+        reminders: [],
+      },
+    });
+  });
+  await p.goto("/patients/demo");
+  const btn = (name: string) => p.getByRole("button", { name, exact: true });
+  await btn("Record visit").click();
+  await btn("Record conversation").click();
+  await p.getByLabel("Everyone agrees to recording").check();
+  const field = p.getByLabel("Consultation transcript", { exact: true });
+  await field.fill("Patient: Hello.");
+  const share = p.getByLabel("Everyone agrees to send this transcript");
+  await expect(btn("Generate report")).toBeDisabled();
+  await share.check();
+  await field.fill("Patient: Cough.");
+  await expect(share).not.toBeChecked();
+  expect(sends).toBe(0);
+  await share.check();
+  await btn("Generate report").click();
+  await expect(p.getByText(/Could not verify the report/)).toBeVisible();
+  await expect(field).toHaveValue("Patient: Cough.");
+  await expect(share).not.toBeChecked();
+  await expect(btn("Fill manually")).toBeEnabled();
+  await share.check();
+  await btn("Generate report").click();
+  const modal = p.getByRole("dialog", {
+    name: "Consultation report",
+    exact: true,
+  });
+  await expect(modal.getByText("Draft · Gemini")).toBeVisible();
+  await expect(modal.getByLabel("Review Reason for visit")).toHaveValue(
+    "Cough.",
+  );
+  await expect(modal.getByText("Demo Clinic")).toBeVisible();
+  await expect(btn("Apply to visit")).toBeDisabled();
+  expect(sends).toBe(2);
+});

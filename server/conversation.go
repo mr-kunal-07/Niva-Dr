@@ -17,9 +17,11 @@ func textUnits(s string) int {
 }
 
 // The transcript is deliberately not a visit field. This handler never writes
-// it to a database, log or external service. The doctor decides which sections
+// it to a database or log. Only an approved, consented request can leave Niva.
+// The doctor decides which sections
 // become part of the visit using the normal draft and save endpoints.
 type conversationDraft struct {
+	Provider  string   `json:"provider"`
 	Complaint string   `json:"complaint"`
 	Notes     string   `json:"notes"`
 	Advice    string   `json:"advice"`
@@ -29,12 +31,13 @@ type conversationDraft struct {
 
 func (a *app) consultationAssistant(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet || r.Method == http.MethodHead {
-		reply(w, 200, map[string]any{"enabled": true, "provider": "Niva clinic server"})
+		reply(w, 200, map[string]any{"enabled": true, "provider": a.reports.name(), "external": a.reports != nil})
 		return
 	}
 	var in struct {
-		Transcript string `json:"transcript"`
-		Consent    bool   `json:"consent"`
+		Transcript    string `json:"transcript"`
+		Consent       bool   `json:"consent"`
+		GeminiConsent bool   `json:"geminiConsent"`
 	}
 	if !readJSONLimit(w, r, &in, 192<<10) {
 		return
@@ -47,7 +50,21 @@ func (a *app) consultationAssistant(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "Enter a transcript with up to 32,000 characters.")
 		return
 	}
-	reply(w, 200, formatConversation(in.Transcript))
+	// Stale clients and changed provider settings must never silently send a transcript.
+	if in.GeminiConsent != (a.reports != nil) {
+		problem(w, 409, "Reopen the recorder to check the report service and confirm permission.")
+		return
+	}
+	if a.reports == nil {
+		reply(w, 200, formatConversation(in.Transcript))
+		return
+	}
+	draft, err := a.reports.generate(r.Context(), in.Transcript)
+	if err != nil {
+		problem(w, 502, "Gemini could not produce a verified report. Retry or fill the template manually.")
+		return
+	}
+	reply(w, 200, draft)
 }
 
 var (
@@ -123,7 +140,13 @@ func conversationLines(src string) []string {
 }
 
 func formatConversation(src string) conversationDraft {
-	d := conversationDraft{Medicines: []string{}, Warnings: []string{}}
+	return buildReport(src, conversationLines(src), nil)
+}
+func buildReport(src string, lines []string, sections []string) conversationDraft {
+	d := conversationDraft{Provider: clinicProvider, Medicines: []string{}, Warnings: []string{}}
+	if sections != nil {
+		d.Provider = geminiProvider
+	}
 	warnings := map[string]bool{}
 	warn := func(msg string) {
 		if !warnings[msg] {
@@ -148,7 +171,11 @@ func formatConversation(src string) conversationDraft {
 	}
 	seen := map[string]bool{}
 	rxLength := 0
-	for _, raw := range conversationLines(src) {
+	for i, raw := range lines {
+		section := ""
+		if sections != nil {
+			section = sections[i]
+		}
 		patient, doctor := false, false
 		if match := speakerCue.FindStringSubmatch(raw); match != nil {
 			switch strings.ToLower(match[1]) {
@@ -185,7 +212,7 @@ func formatConversation(src string) conversationDraft {
 		case allergy:
 			add(&d.Notes, line, "\n")
 		case drug:
-			if !patient && !revised && !historyCue.MatchString(key) && !ambiguity.MatchString(key) &&
+			if (sections == nil || section == "medicines") && !patient && !revised && !historyCue.MatchString(key) && !ambiguity.MatchString(key) &&
 				(directive.MatchString(key) || doctor && namedForm.MatchString(key)) {
 				n := textUnits(line) + 1
 				if rxLength+n <= 4001 {
@@ -207,8 +234,18 @@ func formatConversation(src string) conversationDraft {
 			warn("A possible dose or timing was heard separately. Check it against the medicine before applying.")
 			add(&d.Notes, line, "\n")
 		case !patient && !question && !revised && !historyCue.MatchString(key) && instruction.MatchString(key):
-			add(&d.Advice, line, "\n")
-		case !doctor && !question && symptoms.MatchString(key):
+			if sections == nil || section == "advice" {
+				add(&d.Advice, line, "\n")
+			} else {
+				warn("Check possible instructions in private notes against the transcript.")
+				add(&d.Notes, line, "\n")
+			}
+		case section == "medicines" || section == "advice":
+			warn("Some directions could not be verified. Review them in private notes.")
+			add(&d.Notes, line, "\n")
+		case section == "irrelevant" && !symptoms.MatchString(key) && !historyCue.MatchString(key) && !ambiguity.MatchString(key):
+			continue
+		case !doctor && !question && (sections == nil && symptoms.MatchString(key) || section == "complaint" && !instruction.MatchString(key)):
 			symptom := presentation.ReplaceAllString(line, "")
 			if loc := symptoms.FindStringIndex(symptom); loc != nil && loc[0] == 0 {
 				words := []rune(symptom)

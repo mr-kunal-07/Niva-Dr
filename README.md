@@ -20,7 +20,7 @@ From the repository root on Windows, run the following to build a signed release
 & '.\mobile apk\Build APK.ps1'
 ```
 
-The script creates `mobile apk/Niva-Clinic.apk`. For the hosted build, the [Dockerfile](Dockerfile) fetches the [signed Android release](https://github.com/mr-kunal-07/Niva-Dr/releases/tag/v1.0.6) from GitHub and verifies its SHA-256 before packaging it. With each mobile update publish the signed APK first, then update the release URL and digest in the Dockerfile. The public installer contains the HTTPS address and requires clinic sign-in. The signed-in portal serves that file through **Profile → Install APK**. Use **Connection** on the Android sign-in screen to choose USB or your clinic’s HTTPS address.
+The script creates `mobile apk/Niva-Clinic.apk`. For the hosted build, the [Dockerfile](Dockerfile) fetches the [signed Android release](https://github.com/mr-kunal-07/Niva-Dr/releases/tag/v1.0.7) from GitHub and verifies its SHA-256 before packaging it. With each mobile update publish the signed APK first, then update the release URL and digest in the Dockerfile. The public installer contains the HTTPS address and requires clinic sign-in. The signed-in portal serves that file through **Profile → Install APK**. Use **Connection** on the Android sign-in screen to choose USB or your clinic’s HTTPS address.
 
 ## Combined web service on Render
 
@@ -71,9 +71,19 @@ Expand a visit for **Print summary** (includes internal notes and payments) or *
 
 1. Open **Record visit → Record conversation**. Get permission from everyone first. Choose English (IN) or Hindi, keep the device between both speakers and speak one at a time. TinyASR records one mixed microphone for up to 15 minutes per session, with a 32,000-character transcript limit. Keep the screen open. It cannot identify who spoke.
 2. Stop and check the text. Put each turn on its own line and add **Doctor:** or **Patient:** to clarify responsibility. Verify names, decimals, negatives and corrections. You can continue recording or paste a transcript.
-3. **Format conversation** sends the reviewed text to the signed-in Niva server. Its built-in rules remove common greetings and repeats, then group excerpts into visit fields. The rules recognise common English and some Hindi phrases. Unclear references may appear in private notes. The tool can miss context, especially after a speaker change. It does not infer a treatment, complete missing doses or set a follow-up date. Compare with the original transcript and correct every section.
-4. Confirm the patient, allergies and final instructions before applying. Applied fields join the usual autosaved draft. The original transcript is temporary. The formatter does not save or log it. There is no external language-model call or upload of this recording to Whisper.
-5. Save the visit. If it contains treatment, review the prescription, then download the PDF or share it with the patient's permission. Verify the recipient in WhatsApp. On browsers without file sharing, download the PDF and attach it in the patient chat. The prescription excludes private notes, payments and the full transcript. It includes a blank signature line and is unsigned. The doctor is responsible for reviewing and signing the prescription.
+3. **Generate report** sends the reviewed text to the signed-in Niva server. The default clinic formatter removes common greetings and duplicates and groups English and some Hindi phrases. The screen identifies the selected service. Use **Fill manually** if generation is unavailable.
+4. Compare each section of **Consultation report** with the original. Check the patient, allergies, corrections and any previous entries. The report cannot verify speakers or infer a treatment, dose or follow-up date. Confirm your review and apply the fields to the visit draft. Add a follow-up date in the visit form if applicable.
+5. Save and select **Download visit report PDF**. This includes the reason for the visit, medicines, advice and follow-up date. It works even without medicine instructions. The separate **Download prescription PDF** and **Share on WhatsApp** actions appear for visits with treatment. WhatsApp shares only the prescription. Verify permission and recipient, and attach the prescription manually if the browser cannot share files. Check and sign before use. Neither patient document includes private notes, payments or the transcript.
+
+### Report services
+
+By default, `NIVA_REPORT_PROVIDER=clinic` keeps the complete transcript on the signed-in Niva server for this request only. It is neither logged nor saved by the formatter. TinyASR audio remains on the device. Only sections you apply enter the autosaved visit. General-purpose Google credentials alone do not enable external processing.
+
+Google's [standard Gemini API terms](https://ai.google.dev/gemini-api/terms) exclude clinical practice. Only deployments covered by a separate agreement explicitly permitting this workflow and data may use the optional Gemini connector for consultations. The server checks `NIVA_REPORT_PROVIDER`, `NIVA_GEMINI_CLINICAL_AGREEMENT` and `GEMINI_API_KEY` at startup. Keep credentials in private server secrets. Never embed credentials in the APK, client bundle, source or logs. The clinical agreement check is an operator attestation, not a verification by Google.
+
+On a covered deployment, each submission requires fresh confirmation before Niva sends the entire reviewed transcript and the numbered source lines to Gemini. Names and identifiers spoken aloud are part of that text. Audio, visit forms, profile and attachments are excluded. The model returns section assignments by line number. Niva checks coverage, source references and medication rules before displaying the editable draft. Uncertain items may stay in private notes. Failed requests preserve the transcript and never automatically switch services.
+
+An optional live integration test uses one fixed fictional dialogue and no database. From `server`, run `go test -count=1 -run '^TestGeminiFictionalReport$' -v .` with `NIVA_GEMINI_FIXTURE_KEY` set only in the isolated test process. Normal tests use simulated provider responses.
 
 ## WhatsApp follow-ups
 

@@ -45,8 +45,8 @@ RUN test -x /opt/voice/whisper-cli && go test -count=1 -v ./... && go build -tri
 # Pin the signed release served by Profile. Keep signing material out of the image.
 FROM voice AS installer
 WORKDIR /tmp
-RUN curl --proto '=https' --proto-redir '=https' -fLsS --retry 3 https://github.com/mr-kunal-07/Niva-Dr/releases/download/v1.0.6/Niva-Clinic.apk -o Niva-Clinic.apk \
-    && echo "92847207cf1935e3de82d153da5d183a7f04a0880a1a42b8a6c94fcfdf130f41  Niva-Clinic.apk" | sha256sum -c -
+RUN curl --proto '=https' --proto-redir '=https' -fLsS --retry 3 https://github.com/mr-kunal-07/Niva-Dr/releases/download/v1.0.7/Niva-Clinic.apk -o Niva-Clinic.apk \
+    && echo "1d9a796a40e0966d357e090d88b30a165fc2fb6353cb5cd63990222e74237ef3  Niva-Clinic.apk" | sha256sum -c -
 
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libstdc++6 \

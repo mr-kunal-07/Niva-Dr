@@ -27,6 +27,7 @@ type app struct {
 	publicHost string
 	render     bool
 	limits     loginLimits
+	reports    *geminiReports
 }
 
 func reply(w http.ResponseWriter, status int, v any) {
@@ -163,6 +164,8 @@ func (a *app) handler(dir string) http.Handler {
 		timeout := 20 * time.Second
 		if r.URL.Path == "/api/transcribe" {
 			timeout = 50 * time.Second
+		} else if r.URL.Path == "/api/consultation-assistant" && a.reports != nil {
+			timeout = 42 * time.Second
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), timeout)
 		defer cancel()
@@ -193,7 +196,11 @@ func main() {
 	if err := mode.checkOwner(ready); err != nil {
 		log.Fatal(err)
 	}
-	a := &app{db: db, publicHost: mode.publicHost, render: mode.render}
+	reports, err := configureReports(os.Getenv)
+	if err != nil {
+		log.Fatal(err)
+	}
+	a := &app{db: db, publicHost: mode.publicHost, render: mode.render, reports: reports}
 	dir := os.Getenv("WEB_DIST")
 	if dir == "" {
 		dir = "../client/dist"

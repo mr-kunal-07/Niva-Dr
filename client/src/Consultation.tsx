@@ -9,6 +9,7 @@ import { useState, useRef, useEffect, type FormEvent } from "react";
 import {
   AudioLines,
   MessageCircle,
+  FileDown,
   Check,
   ChevronDown,
   Trash2,
@@ -39,7 +40,11 @@ import { PrescriptionSheet } from "./PrescriptionSheet";
 import { Modal, Loading, ErrorBox } from "./ui";
 import { DateField } from "./DateField";
 import { VisitMic, useVisitVoice } from "./VisitMic";
-import { downloadFile, generatePrescription } from "./Prescription";
+import {
+  downloadFile,
+  generatePrescription,
+  downloadVisitReport,
+} from "./Prescription";
 import { useMobile } from "./mobile";
 import "./mobile-visit.css";
 
@@ -158,7 +163,7 @@ function Editor({
   const [language, setLanguage] = useState("en");
   const [conversation, record] = useState(false);
   const [applied, markApplied] = useState(false);
-  const [saved, showPrescription] = useState<Visit>();
+  const [saved, showDocuments] = useState<Visit>();
   const voice = useVisitVoice(language, conversation || !!saved);
   const [fields, set] = useState<Fields>(() =>
     draft.version ? draft.fields : fresh(editing),
@@ -367,7 +372,7 @@ function Editor({
         editing ? "PUT" : "POST",
       );
       dirty.current = false;
-      if (applied && visit.treatment.trim()) showPrescription(visit);
+      if (applied) showDocuments(visit);
       else done(offer && fields.followUp >= today() ? fields.followUp : "");
       notify(editing ? "Visit corrected" : "Visit recorded");
     });
@@ -819,6 +824,7 @@ function Editor({
       {conversation && (
         <Conversation
           patient={p}
+          visitedOn={fields.visitedOn}
           language={language}
           existing={fields}
           close={() => record(false)}
@@ -1021,30 +1027,47 @@ export function HistoryItem({
         )}
         {!mobile && revisions}
         {!mobile && printSummary}
-        {v.treatment && (
-          <button
-            className="link"
-            disabled={busy}
-            onClick={() =>
-              save(async () =>
-                generatePrescription(p, v, await api<ClinicProfile>("profile")),
-              )
-            }
-          >
-            <FileText />
-            Prescription PDF
-          </button>
-        )}
-        {v.treatment && (
-          <button
-            className="link"
-            disabled={busy}
-            type="button"
-            onClick={() => showSheet(true)}
-          >
-            <MessageCircle />
-            Share on WhatsApp
-          </button>
+        <button
+          type="button"
+          className="link"
+          disabled={busy}
+          onClick={() =>
+            save(async () =>
+              downloadVisitReport(p, v, await api<ClinicProfile>("profile")),
+            )
+          }
+        >
+          <FileDown />
+          Download visit report PDF
+        </button>
+        {v.treatment?.trim() && (
+          <>
+            <button
+              className="link"
+              disabled={busy}
+              onClick={() =>
+                save(async () =>
+                  generatePrescription(
+                    p,
+                    v,
+                    await api<ClinicProfile>("profile"),
+                  ),
+                )
+              }
+            >
+              <FileText />
+              Prescription PDF
+            </button>
+            <button
+              className="link"
+              disabled={busy}
+              type="button"
+              onClick={() => showSheet(true)}
+            >
+              <MessageCircle />
+              Share on WhatsApp
+            </button>
+          </>
         )}
         {mobile ? (
           <button

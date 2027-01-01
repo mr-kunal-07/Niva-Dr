@@ -7,7 +7,15 @@ import {
   AudioLines,
   ArrowLeft,
 } from "lucide-react";
-import { api, patientID, type Patient, type Visit } from "./api";
+import {
+  api,
+  date,
+  useAPI,
+  type ClinicProfile,
+  patientID,
+  type Patient,
+  type Visit,
+} from "./api";
 import { ErrorBox, Modal } from "./ui";
 import { useConversation } from "./useConversation";
 import "./conversation.css";
@@ -23,17 +31,20 @@ type Sections = Pick<Visit, Key>;
 type Formatted = Omit<Sections, "treatment"> & {
   medicines: string[];
   warnings: string[];
+  provider?: string;
 };
 const keys = Object.keys(labels) as Key[];
 
 export function Conversation({
   patient,
+  visitedOn,
   language,
   existing,
   apply,
   close,
 }: {
   patient: Patient;
+  visitedOn: string;
   language: string;
   existing: Sections;
   apply: (sections: Sections) => void;
@@ -42,6 +53,22 @@ export function Conversation({
   const [lang, setLang] = useState(language === "hi" ? "hi" : "en");
   const mic = useConversation(lang);
   const [consent, setConsent] = useState(false);
+  const profile = useAPI<ClinicProfile>("profile");
+  const service = useAPI<{
+    enabled: boolean;
+    provider: string;
+    external?: boolean;
+  }>("consultation-assistant");
+  const external =
+    service.data?.external === true && service.data.provider === "Gemini";
+  const available =
+    service.data?.enabled === true &&
+    (external ||
+      (service.data.provider === "Niva clinic server" &&
+        (service.data.external === false ||
+          service.data.external === undefined)));
+  const [permission, allowSending] = useState(false);
+  const [preparedBy, credit] = useState("");
   const [draft, setDraft] = useState<Sections>();
   const [warnings, setWarnings] = useState<string[]>([]);
   const [reviewed, confirm] = useState(false);
@@ -128,14 +155,20 @@ export function Conversation({
         additions[key] =
           old + (key === "complaint" ? " · " : "\n") + additions[key];
     }
+    credit(
+      output ? output.provider || "Niva clinic server" : "Entered manually",
+    );
+    allowSending(false);
     setDraft(additions);
     select("");
     setWarnings(output?.warnings ?? []);
     confirm(false);
     fail("");
   }
-  async function format() {
+  async function generate() {
     if (
+      !available ||
+      (external && !permission) ||
       !consent ||
       active ||
       !mic.text.trim() ||
@@ -151,16 +184,37 @@ export function Conversation({
     try {
       const result = await api<Formatted>(
         "consultation-assistant",
-        { transcript: mic.text.trim(), consent: true },
+        {
+          transcript: mic.text.trim(),
+          consent: true,
+          ...(external ? { geminiConsent: true } : {}),
+        },
         "POST",
         ac.signal,
       );
-      if (!ac.signal.aborted) prepare(result);
+      if (ac.signal.aborted) return;
+      if (
+        (result.provider || "Niva clinic server") !== service.data?.provider ||
+        !Array.isArray(result.medicines) ||
+        !Array.isArray(result.warnings) ||
+        ![
+          result.complaint,
+          result.notes,
+          result.advice,
+          ...result.medicines,
+          ...result.warnings,
+        ].every((v) => typeof v === "string")
+      )
+        throw Error("Unverified response");
+      prepare(result);
     } catch {
-      if (pending.current === ac)
+      if (pending.current === ac) {
+        allowSending(false);
+        service.reload();
         fail(
-          "Could not format the transcript. Check your connection or fill the sections manually.",
+          "Could not verify the report. Your transcript is still here. Retry or fill the template manually.",
         );
+      }
     } finally {
       clearTimeout(timer);
       if (pending.current === ac) {
@@ -172,16 +226,32 @@ export function Conversation({
   const invalid = draft && keys.some((k) => draft[k].length > 4000);
   return (
     <Modal
-      title={draft ? "Review prescription draft" : "Record conversation"}
+      title={draft ? "Consultation report" : "Record conversation"}
       fullScreen
       close={leave}
     >
       <div className="stack conversation" ref={top}>
-        <div className="between">
-          <strong>
-            {patient.name} · {patientID(patient.number)}
-          </strong>
-          {!draft && (
+        {draft ? (
+          <header className="report-heading">
+            <div className="report-identity">
+              {profile.data?.logo && <img src={profile.data.logo} alt="" />}
+              <div>
+                <small>{profile.data?.clinicName || "Clinic"}</small>
+                <strong>
+                  {patient.name} · {patientID(patient.number)}
+                </strong>
+              </div>
+            </div>
+            <div className="report-meta">
+              <strong>{visitedOn ? date(visitedOn) : "Date pending"}</strong>
+              <small>Draft · {preparedBy}</small>
+            </div>
+          </header>
+        ) : (
+          <div className="between">
+            <strong>
+              {patient.name} · {patientID(patient.number)}
+            </strong>
             <select
               aria-label="Conversation language"
               value={lang}
@@ -191,8 +261,8 @@ export function Conversation({
               <option value="en">English (IN)</option>
               <option value="hi">हिन्दी</option>
             </select>
-          )}
-        </div>
+          </div>
+        )}
         {draft ? (
           <>
             <details className="transcript-source">
@@ -254,29 +324,38 @@ export function Conversation({
               </div>
             )}
             <small>
-              Check who said each line. Keep only the doctor’s final
-              instructions and remove duplicates. Only medicines, advice and the
-              follow-up date go on the prescription.
+              Check speakers, corrections and duplicates. The visit report
+              includes the reason, medicines, advice and any follow-up date.
+              Notes stay private.
+              {keys.some((k) => existing[k].trim()) &&
+                " Your existing entries are included. Resolve any conflicts before applying."}
             </small>
-            {keys.map((k) => (
-              <label key={k}>
-                {labels[k]}
-                <textarea
-                  rows={k === "treatment" ? 3 : 2}
-                  aria-label={"Review " + labels[k]}
-                  value={draft[k]}
-                  onChange={(e) => {
-                    setDraft({ ...draft, [k]: e.target.value });
-                    confirm(false);
-                  }}
-                />
-                {draft[k].length > 4000 && (
-                  <small className="danger">
-                    Shorten to 4,000 characters. {draft[k].length} entered.
-                  </small>
-                )}
-              </label>
-            ))}
+            <div className="report-fields">
+              {keys.map((k, index) => (
+                <label key={k}>
+                  <span>
+                    <b aria-hidden="true">
+                      {String(index + 1).padStart(2, "0")}
+                    </b>
+                    {labels[k]}
+                  </span>
+                  <textarea
+                    rows={k === "treatment" ? 3 : 2}
+                    aria-label={"Review " + labels[k]}
+                    value={draft[k]}
+                    onChange={(e) => {
+                      setDraft({ ...draft, [k]: e.target.value });
+                      confirm(false);
+                    }}
+                  />
+                  {draft[k].length > 4000 && (
+                    <small className="danger">
+                      Shorten to 4,000 characters. {draft[k].length} entered.
+                    </small>
+                  )}
+                </label>
+              ))}
+            </div>
             <label className="check">
               <input
                 type="checkbox"
@@ -327,7 +406,10 @@ export function Conversation({
                 type="checkbox"
                 checked={consent}
                 disabled={active}
-                onChange={(e) => setConsent(e.target.checked)}
+                onChange={(e) => {
+                  setConsent(e.target.checked);
+                  allowSending(false);
+                }}
               />
               Everyone agrees to recording
             </label>
@@ -363,6 +445,7 @@ export function Conversation({
                   disabled={!consent || working || mic.text.length >= 32000}
                   onClick={() => {
                     fail("");
+                    allowSending(false);
                     void mic.start();
                   }}
                 >
@@ -383,16 +466,43 @@ export function Conversation({
                 placeholder="Record or paste the conversation here. Correct names and doses, and add Doctor: or Patient: where needed."
                 value={mic.busy ? mic.preview : mic.text}
                 onChange={(e) => {
+                  allowSending(false);
                   mic.setText(e.target.value);
                   fail("");
                 }}
               />
             </label>
-            <small>
-              Review this text first. Format conversation sends it to your Niva
-              server for sorting. Audio stays on this device. Only sections you
-              apply are saved in the visit draft.
-            </small>
+            {available ? (
+              <div className="report-service">
+                <small>
+                  {external
+                    ? "Gemini will receive the full transcript through Niva to organise this report."
+                    : "Niva’s clinic server will organise this transcript into a report. Gemini is off."}{" "}
+                  Audio stays on this device.
+                </small>
+                {external && (
+                  <label className="check">
+                    <input
+                      type="checkbox"
+                      disabled={active || !consent || !mic.text.trim()}
+                      checked={permission}
+                      onChange={(e) => allowSending(e.target.checked)}
+                    />
+                    Everyone agrees to send this transcript to Google Gemini.
+                  </label>
+                )}
+              </div>
+            ) : service.error || service.data ? (
+              <div className="notice">
+                Report service unavailable. You can still fill the template
+                manually.{" "}
+                <button type="button" className="link" onClick={service.reload}>
+                  Check again
+                </button>
+              </div>
+            ) : (
+              <small role="status">Checking report service…</small>
+            )}
             {mic.text.length > 32000 && (
               <div className="notice">
                 Shorten the transcript to 32,000 characters to format it.
@@ -412,14 +522,16 @@ export function Conversation({
                 className="primary"
                 disabled={
                   active ||
+                  !available ||
+                  (external && !permission) ||
                   !consent ||
                   !mic.text.trim() ||
                   mic.text.length > 32000
                 }
-                onClick={format}
+                onClick={generate}
               >
                 <ClipboardList />
-                {working ? "Formatting…" : "Format conversation"}
+                {working ? "Generating…" : "Generate report"}
               </button>
             </div>
           </>
