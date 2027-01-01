@@ -1,6 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { Mic, Square, LoaderCircle, X } from "lucide-react";
 import { useMobile } from "./mobile";
+import {
+  hasLocalSpeech,
+  openVoiceMicrophone,
+  speechLocale,
+  startLiveSpeech,
+  supportsLiveSpeech,
+} from "./liveSpeech";
 
 function RecordingMeter({
   stream,
@@ -93,9 +100,39 @@ async function transcribe(blob: Blob, language: string, signal: AbortSignal) {
   return result.text as string;
 }
 
-type Phase = "idle" | "opening" | "recording" | "queued" | "processing";
+type Phase =
+  "idle" | "opening" | "recording" | "finishing" | "queued" | "processing";
 
-export function useVisitVoice() {
+export function useVisitVoice(language: string) {
+  const locale = speechLocale(language);
+  const [preferLive, setPreferLive] = useState(() => {
+    try {
+      return localStorage.getItem("niva.dictation") !== "clinic";
+    } catch {
+      return true;
+    }
+  });
+  const [localLocale, setLocalLocale] = useState("");
+  const canGoLive = supportsLiveSpeech && !!locale;
+  const live = preferLive && canGoLive;
+  useEffect(() => {
+    if (!live) return;
+    let active = true;
+    hasLocalSpeech(locale).then((ok) => {
+      if (active) setLocalLocale(ok ? locale : "");
+    });
+    return () => {
+      active = false;
+    };
+  }, [live, locale]);
+  function chooseLive(enabled: boolean) {
+    setPreferLive(enabled);
+    try {
+      localStorage.setItem("niva.dictation", enabled ? "live" : "clinic");
+    } catch {
+      /* The selection still works for this visit. */
+    }
+  }
   const [fields, setFields] = useState<Record<string, Phase>>({});
   // Local Whisper accepts one request at a time. Recording is independent.
   const tail = useRef(Promise.resolve());
@@ -107,10 +144,18 @@ export function useVisitVoice() {
   }
   const phases = Object.values(fields);
   return {
+    live,
+    locale,
+    canGoLive,
+    chooseLive,
+    setPreferLive,
+    local: locale === localLocale,
     fields,
     update,
     enqueue,
-    capturing: phases.some((p) => p === "opening" || p === "recording"),
+    capturing: phases.some(
+      (p) => p === "opening" || p === "recording" || p === "finishing",
+    ),
     pending: phases.some((p) => p !== "idle"),
   };
 }
@@ -135,6 +180,8 @@ export function VisitMic({
   const status = voice.fields[name] ?? "idle";
   const setStatus = (phase: Phase) => voice.update(name, phase);
 
+  const [preview, setPreview] = useState("");
+  const liveStop = useRef<(() => void) | null>(null);
   const [error, setError] = useState("");
   const region = useRef<HTMLDivElement>(null);
   const session = useRef<AbortController | null>(null);
@@ -146,11 +193,54 @@ export function VisitMic({
   function reset() {
     session.current?.abort();
     session.current = null;
+    recorder.current = null;
+    liveStop.current = null;
+    setPreview("");
     setStatus("idle");
     setError("");
   }
   async function start() {
     setError("");
+    if (voice.live) {
+      const controller = new AbortController();
+      session.current = controller;
+      setStatus("opening");
+      try {
+        const stop = startLiveSpeech(
+          voice.locale,
+          voice.local,
+          controller.signal,
+          {
+            listening: () => setStatus("recording"),
+            preview: setPreview,
+            finishing: () => setStatus("finishing"),
+            complete: (text) => {
+              reset();
+              try {
+                apply(text);
+              } catch (err) {
+                setError(
+                  err instanceof Error ? err.message : "Try recording again.",
+                );
+              }
+            },
+            error: (message, useClinic) => {
+              reset();
+              if (useClinic) voice.setPreferLive(false);
+              setError(message);
+            },
+          },
+        );
+        if (!controller.signal.aborted) liveStop.current = stop;
+      } catch {
+        reset();
+        voice.setPreferLive(false);
+        setError(
+          "Live speech unavailable. Tap the mic again to use Clinic mode.",
+        );
+      }
+      return;
+    }
     if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
       setError(
         "Use HTTPS or localhost with microphone support, or type your entry.",
@@ -162,7 +252,7 @@ export function VisitMic({
     const { signal } = controller;
     setStatus("opening");
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await openVoiceMicrophone();
       const release = () => stream.getTracks().forEach((t) => t.stop());
       if (signal.aborted) {
         release();
@@ -245,7 +335,10 @@ export function VisitMic({
   }
   const recording = status === "recording";
   const working =
-    status === "opening" || status === "queued" || status === "processing";
+    status === "opening" ||
+    status === "finishing" ||
+    status === "queued" ||
+    status === "processing";
   useEffect(() => {
     if (recording && mobile)
       region.current?.scrollIntoView({ block: "nearest" });
@@ -268,7 +361,8 @@ export function VisitMic({
         onClick={
           recording
             ? () => {
-                if (recorder.current?.state === "recording")
+                if (liveStop.current) liveStop.current();
+                else if (recorder.current?.state === "recording")
                   recorder.current.stop();
               }
             : status === "idle"
@@ -279,7 +373,11 @@ export function VisitMic({
         {recording ? <Square /> : status === "idle" ? <Mic /> : <X />}
       </button>
       {recording &&
-        (mobile && recorder.current ? (
+        (voice.live ? (
+          <small className="speech-preview" role="status">
+            {preview || "Listening…"}
+          </small>
+        ) : mobile && recorder.current ? (
           <RecordingMeter
             stream={recorder.current.stream}
             started={started.current}
@@ -292,9 +390,11 @@ export function VisitMic({
           <LoaderCircle className="spin" />{" "}
           {status === "opening"
             ? "Waiting for microphone…"
-            : status === "queued"
-              ? "Waiting to transcribe…"
-              : "Transcribing…"}
+            : status === "finishing"
+              ? "Finishing…"
+              : status === "queued"
+                ? "Waiting to transcribe…"
+                : "Transcribing…"}
         </small>
       )}
       {error && (

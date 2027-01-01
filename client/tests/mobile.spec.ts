@@ -101,6 +101,8 @@ test("mobile dashboard and persistent visit actions", async ({ page: p }) => {
       });
     }
   }
+  if (await field("Dictation mode").isEnabled())
+    await field("Dictation mode").selectOption("clinic");
   await p.route("**/api/transcribe?*", async (r) => {
     await new Promise((done) => setTimeout(done, 500));
     await r.fulfill({ json: { text: "Test note" } });

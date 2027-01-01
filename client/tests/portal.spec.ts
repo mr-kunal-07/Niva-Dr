@@ -272,6 +272,8 @@ test("private clinic workflow on desktop and mobile", async ({
         release = resolve;
       });
       let requests = 0;
+      if (await field("Dictation mode").isEnabled())
+        await field("Dictation mode").selectOption("clinic");
       await p.route("**/api/transcribe?*", async (route) => {
         const first = ++requests === 1;
         if (first) await hold;

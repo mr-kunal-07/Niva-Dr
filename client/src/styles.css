@@ -54,8 +54,26 @@
 .voice-field > small {
   margin-top: 5px;
 }
+.visit-form .voice-mode {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.visit-form .voice-mode select {
+  flex: 0 0 auto;
+  width: 90px;
+}
+.visit-form .voice-mode small {
+  line-height: 1.35;
+}
+.voice-field .speech-preview {
+  display: block;
+  color: var(--green);
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
 .visit-form .mic-language {
-  width: 104px;
+  width: 127px;
   min-height: 32px;
   font-size: 13px;
 }

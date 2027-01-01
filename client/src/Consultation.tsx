@@ -151,8 +151,8 @@ function Editor({
   const tools = useAPI<{ templates: Template[]; suggestions: string[] }>(
     "consultation-tools",
   );
-  const voice = useVisitVoice();
   const [language, setLanguage] = useState("en");
+  const voice = useVisitVoice(language);
   const [fields, set] = useState<Fields>(() =>
     draft.version ? draft.fields : fresh(editing),
   );
@@ -401,12 +401,32 @@ function Editor({
             disabled={busy || voice.capturing}
             onChange={(e) => setLanguage(e.target.value)}
           >
-            <option value="en">English</option>
+            <option value="en">English (IN)</option>
             <option value="hi">हिन्दी</option>
             <option value="auto">Auto</option>
           </select>
         </div>
         <div className="visit-scroll">
+          <div className="voice-mode">
+            <select
+              aria-label="Dictation mode"
+              value={voice.live ? "live" : "clinic"}
+              disabled={busy || voice.capturing || !voice.canGoLive}
+              onChange={(e) => voice.chooseLive(e.target.value === "live")}
+            >
+              <option value="live">Live</option>
+              <option value="clinic">Clinic</option>
+            </select>
+            <small>
+              {voice.live
+                ? "Live stops on a pause. Your browser may send audio to its speech provider."
+                : language === "auto"
+                  ? "Auto detects the language on the clinic server."
+                  : voice.canGoLive
+                    ? "The clinic server transcribes recordings after Stop."
+                    : "Live speech unavailable. The clinic server transcribes after Stop."}
+            </small>
+          </div>
           <ErrorBox error={failure} />
           {p.allergies && (
             <div className="notice">Allergies · {p.allergies}</div>
