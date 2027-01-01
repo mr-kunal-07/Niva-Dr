@@ -140,10 +140,20 @@ class _Clinic extends Api {
 
 late _Clinic clinic;
 final _calls = <MethodCall>[];
+bool _liveAvailable = false;
+bool _preferLive = true;
 const _channel = MethodChannel('in.nivaclinic/bridge');
 Future<dynamic> _bridge(MethodCall call) async {
   _calls.add(call);
   switch (call.method) {
+    case 'dictationMode':
+      if (call.arguments != null) _preferLive = call.arguments['live'];
+      return _preferLive;
+    case 'liveStart':
+      return _liveAvailable;
+    case 'liveStop':
+    case 'liveCancel':
+      return null;
     case 'pick':
       if (call.arguments['camera'] == true) {
         return [
@@ -240,12 +250,43 @@ Future<void> _type(WidgetTester t, Finder finder, String text) async {
   await t.pump();
 }
 
+Future<void> _voice(WidgetTester t, String tooltip) async {
+  final f = find.byTooltip(tooltip);
+  await t.ensureVisible(f);
+  await t.pump();
+  await t.tap(f);
+  await t.pump();
+  await t.pump(const Duration(milliseconds: 150));
+}
+
+int get _liveSession =>
+    _calls.lastWhere((c) => c.method == 'liveStart').arguments['id'];
+
+Future<void> _speech(
+  WidgetTester t,
+  int id,
+  String type, [
+  String text = '',
+]) async {
+  await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .handlePlatformMessage(
+        _channel.name,
+        _channel.codec.encodeMethodCall(
+          MethodCall('liveSpeech', {'id': id, 'type': type, 'text': text}),
+        ),
+        (_) {},
+      );
+  await t.pump();
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() {
     clinic = _Clinic();
     api = clinic;
     _calls.clear();
+    _liveAvailable = false;
+    _preferLive = true;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(_channel, _bridge);
   });
@@ -444,21 +485,16 @@ void main() {
     'Dictate while a different field transcribes, drop cancelled text',
     (t) async {
       await _show(t, width: 320);
-      Future<void> voice(String tooltip) async {
-        final f = find.byTooltip(tooltip);
-        await t.ensureVisible(f);
-        await t.pump();
-        await t.tap(f);
-        await t.pump();
-        await t.pump(const Duration(milliseconds: 150));
-      }
-
-      await voice('Dictate Reason for visit');
+      await _voice(t, 'Dictate Reason for visit');
       expect(find.text('Listening'), findsOneWidget);
-      await voice('Stop recording Reason for visit');
+      expect(
+        find.textContaining('Live unavailable. Using Clinic'),
+        findsOneWidget,
+      );
+      await _voice(t, 'Stop recording Reason for visit');
       expect(find.text('Transcribing…'), findsOneWidget);
-      await voice('Dictate Treatment and medicines');
-      await voice('Stop recording Treatment and medicines');
+      await _voice(t, 'Dictate Treatment and medicines');
+      await _voice(t, 'Stop recording Treatment and medicines');
       expect(find.text('Waiting to transcribe…'), findsOneWidget);
       expect(clinic.audio, ['en']);
       clinic.transcriptions.first.complete('Spoken entry');
@@ -466,7 +502,7 @@ void main() {
       await t.pump();
       expect(find.text('Spoken entry'), findsOneWidget);
       expect(clinic.audio, ['en', 'en']);
-      await voice('Discard dictation Treatment and medicines');
+      await _voice(t, 'Discard dictation Treatment and medicines');
       clinic.transcriptions.last.complete('Unwanted result');
       await t.pumpAndSettle();
       expect(find.text('Unwanted result'), findsNothing);
@@ -475,6 +511,122 @@ void main() {
       expect(clinic.saved!['treatment'], '');
     },
   );
+
+  testWidgets(
+    'Live preview stays out of drafts and final words append once to the latest edit',
+    (t) async {
+      _liveAvailable = true;
+      await _show(t, width: 320);
+      expect(
+        find.textContaining('may send audio to its provider'),
+        findsOneWidget,
+      );
+      await _voice(t, 'Dictate Reason for visit');
+      expect(
+        _calls.firstWhere((c) => c.method == 'liveStart').arguments['language'],
+        'en-IN',
+      );
+      final id = _liveSession;
+      await _speech(t, id, 'partial', 'uncertain');
+      await t.pump(const Duration(milliseconds: 600));
+      expect(find.text('uncertain'), findsOneWidget);
+      expect(clinic.drafts, isEmpty);
+      await _type(t, _field('Symptoms or follow-up reason'), 'typed');
+      await _voice(t, 'Stop recording Reason for visit');
+      expect(_calls.last.method, 'liveStop');
+      await _speech(t, id, 'final', 'spoken');
+      await _speech(t, id, 'final', 'duplicate');
+      await t.pump(const Duration(milliseconds: 600));
+      expect(find.text('typed spoken'), findsOneWidget);
+      expect(find.text('uncertain'), findsNothing);
+      expect(clinic.drafts.last['fields']['complaint'], 'typed spoken');
+      expect(clinic.audio, isEmpty);
+      expect(_calls.any((c) => c.method == 'start'), isFalse);
+    },
+  );
+
+  testWidgets(
+    'Hindi Live handles cancellation, stale callbacks and automatic end of speech',
+    (t) async {
+      _liveAvailable = true;
+      await _show(t);
+      await _tap(t, 'English (IN)');
+      await _press(t, find.text('हिन्दी').last);
+      await _voice(t, 'Dictate Reason for visit');
+      final old = _liveSession;
+      expect(
+        _calls.firstWhere((c) => c.method == 'liveStart').arguments['language'],
+        'hi-IN',
+      );
+      await _speech(t, old, 'partial', 'discard this');
+      await _voice(t, 'Discard dictation Reason for visit');
+      expect(_calls.last.method, 'liveCancel');
+      await _voice(t, 'Dictate Treatment and medicines');
+      final id = _liveSession;
+      await _speech(t, old, 'final', 'wrong field');
+      await _speech(t, id, 'end');
+      await _speech(t, id, 'final', 'नमस्ते');
+      await t.pump(const Duration(milliseconds: 600));
+      expect(clinic.drafts.single['fields']['complaint'], '');
+      expect(clinic.drafts.single['fields']['treatment'], 'नमस्ते');
+      expect(clinic.audio, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'Live timeout and errors never replay or save a partial transcript',
+    (t) async {
+      _liveAvailable = true;
+      await _show(t);
+      await _voice(t, 'Dictate Reason for visit');
+      final old = _liveSession;
+      await _speech(t, old, 'partial', 'temporary');
+      await _voice(t, 'Stop recording Reason for visit');
+      await t.pump(const Duration(seconds: 9));
+      expect(find.textContaining('Live speech timed out.'), findsOneWidget);
+      await _voice(t, 'Dictate Reason for visit');
+      await _speech(t, old, 'final', 'late');
+      await _speech(t, _liveSession, 'error', 'No speech detected.');
+      expect(find.textContaining('Try again in Clinic mode.'), findsOneWidget);
+      expect(_calls.any((c) => c.method == 'start'), isFalse);
+      expect(clinic.drafts, isEmpty);
+      expect(clinic.audio, isEmpty);
+    },
+  );
+
+  testWidgets('Auto and explicit Clinic bypass Android speech', (t) async {
+    _liveAvailable = true;
+    await _show(t);
+    await _tap(t, 'English (IN)');
+    await _press(t, find.text('Auto').last);
+    await _voice(t, 'Dictate Reason for visit');
+    await _voice(t, 'Stop recording Reason for visit');
+    clinic.transcriptions.single.complete('Auto entry');
+    await t.pumpAndSettle();
+    await _tap(t, 'Auto');
+    await _press(t, find.text('English (IN)').last);
+    await _tap(t, 'Clinic');
+    expect(_preferLive, isFalse);
+    await _voice(t, 'Dictate Treatment and medicines');
+    await _voice(t, 'Stop recording Treatment and medicines');
+    clinic.transcriptions.last.complete('Clinic entry');
+    await t.pumpAndSettle();
+    expect(clinic.audio, ['auto', 'en']);
+    expect(_calls.any((c) => c.method == 'liveStart'), isFalse);
+  });
+  testWidgets('A saved Clinic choice keeps Live off on the next visit', (
+    t,
+  ) async {
+    _preferLive = false;
+    _liveAvailable = true;
+    await _show(t);
+    await _voice(t, 'Dictate Reason for visit');
+    expect(_calls.any((c) => c.method == 'liveStart'), isFalse);
+    await _voice(t, 'Stop recording Reason for visit');
+    clinic.transcriptions.single.complete('Clinic entry');
+    await t.pumpAndSettle();
+    expect(clinic.audio, ['en']);
+  });
   testWidgets('History, revisions, PDF privacy, print and deletion actions', (
     t,
   ) async {

@@ -12,6 +12,8 @@ final class Recorder {
     volatile double level;
     private ByteArrayOutputStream data;
 
+    boolean isRunning(){return running;}
+
     synchronized void start(Result r){
         if(running){r.error("busy","Already recording.",null);return;}
         stop();

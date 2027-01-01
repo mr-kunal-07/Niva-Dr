@@ -27,6 +27,9 @@ public class MainActivity extends FlutterActivity {
     // Serialize credential and origin changes, even across activity recreation.
     private static final ExecutorService sessions = Executors.newSingleThreadExecutor();
     private final Recorder recorder = new Recorder();
+    private MethodChannel bridge;
+    private LiveSpeech live;
+    private MethodCall micRequest;
     private Result pending, permission;
     private boolean reports;
     private File capture;
@@ -45,8 +48,8 @@ public class MainActivity extends FlutterActivity {
     }
     @Override public void configureFlutterEngine(FlutterEngine engine) {
         super.configureFlutterEngine(engine);
-        new MethodChannel(engine.getDartExecutor().getBinaryMessenger(),"in.nivaclinic/bridge")
-            .setMethodCallHandler(this::call);
+        bridge = new MethodChannel(engine.getDartExecutor().getBinaryMessenger(),"in.nivaclinic/bridge");
+        bridge.setMethodCallHandler(this::call);
     }
     private void background(Result r,Callable<Object> job) {
         files.execute(()->{
@@ -100,6 +103,15 @@ public class MainActivity extends FlutterActivity {
             switch(c.method){
                 case "address":case "setAddress":case "readSession":case "writeSession":case "clearSession":
                     sessionCall(c,r);break;
+                case "dictationMode":{
+                    // Store only the local engine choice, never speech or patient data.
+                    var prefs = getSharedPreferences("dictation", MODE_PRIVATE);
+                    if (c.hasArgument("live")) {
+                        prefs.edit().putBoolean("live", Boolean.TRUE.equals(c.argument("live"))).apply();
+                    }
+                    r.success(prefs.getBoolean("live", true));
+                    break;
+                }
                 case "external":{
                     Uri uri=Uri.parse(c.argument("url"));
                     boolean phone="tel".equals(uri.getScheme());
@@ -138,29 +150,60 @@ public class MainActivity extends FlutterActivity {
                     background(r,()->Documents.render(getCacheDir(),c.argument("bytes"),c.argument("index")));break;
                 case "makePdf":background(r,()->Documents.make(c.argument("title"),c.argument("lines"),c.argument("logo")));break;
                 case "printPdf":Documents.print(this,c.argument("bytes"),c.argument("title"));r.success(null);break;
-                case "start":
-                    interrupted=null;
-                    if(permission!=null)r.error("busy","Microphone permission is pending.",null);
+                case "start":case "liveStart":
+                    if(permission!=null||recorder.isRunning()||liveActive())r.error("busy","The microphone is busy.",null);
                     else if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
-                        permission=r;requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},MIC);
-                    }else recorder.start(r);
+                        permission=r;micRequest=c;
+                        requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},MIC);
+                    }else startMic(c,r);
                     break;
-                case "cancel":interrupted=null;recorder.stop();r.success(null);break;
+                case "liveStop":case "liveCancel":{
+                    long id=((Number)c.argument("id")).longValue();
+                    if(micRequest!=null&&micRequest.method.equals("liveStart")&&
+                            ((Number)micRequest.argument("id")).longValue()==id)cancelPermission();
+                    if(liveActive()&&live.id==id){
+                        if(c.method.equals("liveStop"))live.stop();
+                        else live.cancel();
+                    }
+                    r.success(null);break;
+                }
+                case "cancel":
+                    if(micRequest!=null&&micRequest.method.equals("start"))cancelPermission();
+                    interrupted=null;recorder.stop();r.success(null);break;
                 case "stop":r.success(interrupted!=null?interrupted:recorder.stop());interrupted=null;break;
-                case "amplitude":r.success(recorder.level);break;
+                case "amplitude":r.success(liveActive()?live.level:recorder.level);break;
                 default:r.notImplemented();
             }
         }catch(Exception e){
             if(pending==r){pending=null;exportData=null;if(capture!=null)capture.delete();capture=null;}
-            if(permission==r)permission=null;
+            if(permission==r){permission=null;micRequest=null;}
             r.error("device","Action unavailable. Check the phone’s apps and permissions.",null);
+        }
+    }
+    private boolean liveActive(){return live!=null&&live.active();}
+    private void startMic(MethodCall c,Result r){
+        interrupted=null;
+        if(c.method.equals("start")){recorder.start(r);return;}
+        Number id=c.argument("id");
+        String language=c.argument("language");
+        if(id==null||(!"en-IN".equals(language)&&!"hi-IN".equals(language))){r.success(false);return;}
+        live=new LiveSpeech(this,bridge,id.longValue(),language,r);
+        live.start();
+    }
+    private void cancelPermission(){
+        // Keep the prompt reserved until Android replies. A late grant can't start another field.
+        if(micRequest!=null){
+            micRequest=null;
+            permission.error("cancelled","Recording cancelled.",null);
         }
     }
     @Override public void onRequestPermissionsResult(int code,String[] perms,int[] grants){
         super.onRequestPermissionsResult(code,perms,grants);
         if(code!=MIC||permission==null)return;
         Result r=permission;permission=null;
-        if(grants.length>0&&grants[0]==PackageManager.PERMISSION_GRANTED)recorder.start(r);
+        MethodCall c=micRequest;micRequest=null;
+        if(c==null)return;
+        if(grants.length>0&&grants[0]==PackageManager.PERMISSION_GRANTED)startMic(c,r);
         else r.error("denied","Allow microphone access to dictate.",null);
     }
     private static Map<String,Object> item(String name,String mime,byte[] bytes){
@@ -245,9 +288,15 @@ public class MainActivity extends FlutterActivity {
         return out.toByteArray();
     }
     @Override protected void onStop(){
+        cancelPermission();
+        if(liveActive())live.stop();
         byte[] clip=recorder.stop();
         if(clip.length>0)interrupted=clip;
         super.onStop();
     }
-    @Override protected void onDestroy(){interrupted=null;recorder.stop();files.shutdown();super.onDestroy();}
+    @Override protected void onDestroy(){
+        cancelPermission();
+        if(liveActive())live.cancel();
+        interrupted=null;recorder.stop();files.shutdown();super.onDestroy();
+    }
 }

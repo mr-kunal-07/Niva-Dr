@@ -406,6 +406,44 @@ class Native {
   static Future<Uint8List> stopRecording() => _call('stop');
   static Future<void> cancelRecording() => _call('cancel');
   static Future<double> amplitude() => _call('amplitude');
+
+  static Future<bool> dictationMode([bool? live]) =>
+      _call('dictationMode', live == null ? null : {'live': live});
+
+  // Only one recognizer owns the phone microphone. Match events to its
+  // session even if an old service callback arrives in a different visit.
+  static int? _liveId;
+  static Future<bool> startLive(
+    int id,
+    String locale,
+    void Function(String type, String text) event,
+  ) async {
+    _liveId = id;
+    _channel.setMethodCallHandler((call) async {
+      final args = call.arguments;
+      if (call.method == 'liveSpeech' &&
+          args is Map &&
+          args['id'] == id &&
+          _liveId == id &&
+          args['type'] is String) {
+        event(args['type'], args['text'] is String ? args['text'] : '');
+      }
+    });
+    try {
+      return await _call<bool>('liveStart', {'id': id, 'language': locale});
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  static void detachLive(int id) {
+    if (_liveId != id) return;
+    _liveId = null;
+    _channel.setMethodCallHandler(null);
+  }
+
+  static Future<void> stopLive(int id) => _call('liveStop', {'id': id});
+  static Future<void> cancelLive(int id) => _call('liveCancel', {'id': id});
 }
 
 List<Json> rows(dynamic items) => (items as List? ?? []).cast<Json>();

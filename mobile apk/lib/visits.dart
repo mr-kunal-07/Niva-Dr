@@ -107,6 +107,7 @@ class _EditorState extends State<_Editor> with WidgetsBindingObserver {
   Json? conflicting;
   Json? tools;
   String status = '', error = '', problem = '', toolError = '', language = 'en';
+  bool liveSpeech = true;
   int draftVersion = 0;
   Timer? timer;
   Future<void> tail = Future.value();
@@ -165,6 +166,8 @@ class _EditorState extends State<_Editor> with WidgetsBindingObserver {
     });
     try {
       final Json d = await api.get(draftPath);
+      // If preference storage fails, keep recordings on the clinic route.
+      liveSpeech = await Native.dictationMode().catchError((_) => false);
       if (!mounted) return;
       draftVersion = d['version'];
       final Json? v = draftVersion > 0 ? d['fields'] : widget.editing;
@@ -655,7 +658,7 @@ class _EditorState extends State<_Editor> with WidgetsBindingObserver {
                         voice.cancel(key);
                       } else {
                         FocusManager.instance.primaryFocus?.unfocus();
-                        voice.start(key, language);
+                        voice.start(key, language, live: liveSpeech);
                       }
                     },
             ),
@@ -921,6 +924,58 @@ class _EditorState extends State<_Editor> with WidgetsBindingObserver {
     );
   }
 
+  Widget speechOptions() {
+    final auto = language == 'auto';
+    final live = liveSpeech && !auto;
+    final disabled = voice.capturing || busy;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            ToggleButtons(
+              isSelected: [live, !live],
+              onPressed: disabled || auto
+                  ? null
+                  : (i) async {
+                      setState(() => liveSpeech = i == 0);
+                      try {
+                        await Native.dictationMode(liveSpeech);
+                      } catch (_) {
+                        if (mounted)
+                          toast('Dictation mode changed for this visit only.');
+                      }
+                    },
+              borderRadius: BorderRadius.circular(8),
+              constraints: const BoxConstraints(minWidth: 58, minHeight: 40),
+              selectedColor: green,
+              fillColor: mint,
+              children: const [Text('Live'), Text('Clinic')],
+            ),
+            _space,
+            Expanded(
+              child: _drop(
+                language,
+                const {'en': 'English (IN)', 'hi': 'हिन्दी', 'auto': 'Auto'},
+                disabled ? null : (s) => setState(() => language = s),
+                'Speech language',
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Text(
+          live
+              ? 'Live uses Android speech and may send audio to its provider.'
+              : auto
+              ? 'Auto uses Clinic to detect the language on the server.'
+              : 'Clinic sends audio to the clinic server for transcription.',
+          style: _small,
+        ),
+      ],
+    );
+  }
+
   Widget body() {
     final day = value('visitedOn'),
         follow = value('followUp'),
@@ -937,6 +992,8 @@ class _EditorState extends State<_Editor> with WidgetsBindingObserver {
             errorBox('Allergies · ${widget.patient['allergies']}'),
             _gap,
           ],
+          speechOptions(),
+          _gap,
           Row(
             key: _key('visit'),
             crossAxisAlignment: CrossAxisAlignment.end,
@@ -1224,22 +1281,6 @@ class _EditorState extends State<_Editor> with WidgetsBindingObserver {
                                   ),
                                 ),
                             ],
-                          ),
-                        ),
-                        _space,
-                        SizedBox(
-                          width: 108,
-                          child: _drop(
-                            language,
-                            const {
-                              'en': 'English',
-                              'hi': 'हिन्दी',
-                              'auto': 'Auto',
-                            },
-                            voice.capturing || busy
-                                ? null
-                                : (s) => setState(() => language = s),
-                            'Speech language',
                           ),
                         ),
                       ],

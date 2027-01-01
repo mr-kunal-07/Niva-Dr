@@ -39,8 +39,8 @@ When finished, use **Profile → Logout**, run `& '.\Connect Phone.ps1' -Disconn
 
 ## What the phone needs
 
-- This APK supports Android 7.0 (API 24) and later on ARM, ARM64 and x86-64. The app requires the server for authentication, record changes, drafts and dictation. There is no offline patient database. Reopening a terminated app requires sign-in. Sign out before lending the phone to anyone.
-- For dictation, allow microphone access when prompted. Whisper runs on your clinic server. Use the existing [voice setup](../Setup%20Voice.ps1) if needed. Review transcriptions before saving.
+- This APK supports Android 7.0 (API 24) and later on ARM, ARM64 and x86-64. The app requires the server for authentication, record changes, drafts and Clinic dictation. There is no offline patient database. Use **Profile → Logout** before lending the phone to anyone.
+- For dictation, allow microphone access when prompted. **Live** uses Android speech for English (India) or Hindi. It prefers on-device recognition where available. Audio may go to the Android speech provider. Wait for **Listening**, then speak. Android can finish automatically on a pause. Only final text enters the editable field. **Clinic** and **Auto** use the clinic server after Stop. Android can fall back to Clinic if Live cannot start. Check the status beside the field, and review the words and doses before saving.
 - Report photos use the phone's camera app. The system file picker, PDF save dialog, print service, dialer and WhatsApp open when requested. Exported files remain wherever you save them. Release builds protect clinic screens from screenshots and recent-app previews.
 - Automated messages and appointment confirmations depend on server-side [messaging configuration](../MESSAGING.md). Opening a chat leaves the message for review. A profile phone number alone cannot send automatic messages.
 
