@@ -20,13 +20,13 @@ From the repository root on Windows, run the following to build a signed release
 & '.\mobile apk\Build APK.ps1'
 ```
 
-The script creates `mobile apk/Niva-Clinic.apk`. For the hosted build, the [Dockerfile](Dockerfile) fetches the [signed Android release](https://github.com/mr-kunal-07/Niva-Dr/releases/tag/v1.0.2) from GitHub and verifies its SHA-256 before packaging it. With each mobile update publish the signed APK first, then update the release URL and digest in the Dockerfile. The public installer contains the HTTPS address and requires clinic sign-in. The signed-in portal serves that file through **Profile → Install APK**. Use **Connection** on the Android sign-in screen to choose USB or your clinic’s HTTPS address.
+The script creates `mobile apk/Niva-Clinic.apk`. For the hosted build, the [Dockerfile](Dockerfile) fetches the [signed Android release](https://github.com/mr-kunal-07/Niva-Dr/releases/tag/v1.0.3) from GitHub and verifies its SHA-256 before packaging it. With each mobile update publish the signed APK first, then update the release URL and digest in the Dockerfile. The public installer contains the HTTPS address and requires clinic sign-in. The signed-in portal serves that file through **Profile → Install APK**. Use **Connection** on the Android sign-in screen to choose USB or your clinic’s HTTPS address.
 
 ## Combined web service on Render
 
 Create one Docker web service from the repository root on branch `main`. Keep Root Directory blank, Dockerfile Path `./Dockerfile`, Health Check Path `/healthz`. The Go process serves React and the API together on Render's assigned port. Use the generated HTTPS hostname. Leave `PUBLIC_ORIGIN` unset. Only a database with an existing owner can be connected publicly.
 
-Set `DATABASE_URL` as a private environment variable. Use the limited application role, URL-encoded password, Supabase session pooler on port 5432 and `?sslmode=verify-full&sslrootcert=/opt/niva/supabase.crt`. Never commit this URL. The image verifies checksums for the CA, whisper.cpp and its small quantized multilingual and speech detection models. Audio is processed inside the service. Confirm dictation before saving.
+Set `DATABASE_URL` as a private environment variable. Use the limited application role, URL-encoded password, Supabase session pooler on port 5432 and `?sslmode=verify-full&sslrootcert=/opt/niva/supabase.crt`. Never commit this URL. The image verifies checksums for the CA, whisper.cpp and its small quantized multilingual and speech detection models. In Clinic mode the service processes recordings in memory. Live mode uses the browser or Android speech service. Review dictation before saving.
 
 For Android, use the service HTTPS address with the build script's `-ClinicUrl` option. Existing installations can select **Connection** on the login screen. Keep the signing key private and reuse it for app updates.
 
@@ -73,9 +73,13 @@ Save the clinic contact under **Profile → Clinic WhatsApp number**. Open **Fol
 
 ## Visit dictation
 
-Choose **Record visit**, select English, Hindi or Auto, and press the microphone inside a text field. Allow access when prompted. Tap the stop icon to insert the transcript directly into the field. Edit the result in place. Each recording lasts up to 30 seconds. Text is appended. Use the calendar or type a date in DD/MM/YYYY and enter charges in rupees manually. Review medicines and doses before saving.
+In **Record visit**, choose a speech mode and language before tapping the microphone beside a field. Wait for **Listening**. Stop when you finish, or let the device finish on a pause. A recording lasts up to 30 seconds. Final text appends to the field and is included in draft autosaves. Edit it in place and verify names, negations, medicines, doses and units before saving.
 
-Audio goes to the signed-in portal's Go server for local processing with multilingual Whisper Small. The server processes audio in memory. Only saved visit fields go to Supabase. Microphone access requires localhost or HTTPS. Typing works without Whisper. For a new Windows PC, install uv and Python 3.13, then run `& '.\Setup Voice.ps1'` under the portal's Windows account. Keep `transcribe.py` in the server working directory.
+- **Live** defaults to **English (IN)** and also supports Hindi. It uses the browser or Android speech service while you speak. When supported, the app prefers installed recognition on the device. The speech provider may process audio online. Use Live only when that is appropriate for the recording. Interim words are previews and stay out of drafts. The portal does not send Live audio to its server.
+- **Clinic** sends the clip after Stop to the signed-in portal's Go service. It processes the clip in memory with Whisper Tiny on Render or Whisper Small on the Windows setup. You can dictate another field while the first is processing. **Auto** language detection uses Clinic. The device remembers your explicit choice of Live or Clinic.
+- If Live cannot start, check the status beside the field. Unsupported browsers use Clinic, and Android can use Clinic if no speech service starts. On a provider error, retry in Clinic or type the entry. A failed Live clip is never replayed to the server.
+
+The website requires microphone access on localhost or HTTPS. Typing works without dictation. For a new Windows PC, install uv and Python 3.13, then run `& '.\Setup Voice.ps1'` under the portal's Windows account. Keep `transcribe.py` in the server working directory.
 
 ## Configuration and data
 
