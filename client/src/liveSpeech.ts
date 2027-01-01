@@ -5,6 +5,7 @@ type SpeechEngine = {
   interimResults: boolean;
   continuous: boolean;
   processLocally?: boolean;
+  quality?: string;
   onstart: (() => void) | null;
   onaudiostart?: (() => void) | null;
   onaudioend?: (() => void) | null;
@@ -17,9 +18,15 @@ type SpeechEngine = {
 };
 type SpeechConstructor = {
   new (): SpeechEngine;
+  install?(options: {
+    langs: string[];
+    processLocally: boolean;
+    quality?: "dictation";
+  }): Promise<boolean>;
   available?(options: {
     langs: string[];
     processLocally: boolean;
+    quality?: "dictation";
   }): Promise<string>;
 };
 const browser = window as Window & {
@@ -33,12 +40,34 @@ export const speechLocale = (language: string) =>
 
 // Do this while the form is open so starting the microphone needs no lookup.
 // Do not download a language pack or ask for microphone permission here.
-export async function hasLocalSpeech(locale: string) {
-  if (!locale || !Engine?.available) return false;
+export type PackStatus =
+  "available" | "downloadable" | "downloading" | "unavailable";
+export async function localSpeechStatus(locale: string): Promise<PackStatus> {
+  if (!locale || !Engine?.available) return "unavailable";
+  try {
+    const state = await Engine.available({
+      langs: [locale],
+      processLocally: true,
+      quality: "dictation",
+    });
+    if (state === "available") return state;
+    if (Engine.install && (state === "downloadable" || state === "downloading"))
+      return state;
+  } catch {
+    /* Optional browser capability. */
+  }
+  return "unavailable";
+}
+
+export async function installLocalSpeech(locale: string) {
+  if (!locale || !Engine?.install) return false;
   try {
     return (
-      (await Engine.available({ langs: [locale], processLocally: true })) ===
-      "available"
+      (await Engine.install({
+        langs: [locale],
+        processLocally: true,
+        quality: "dictation",
+      })) && (await localSpeechStatus(locale)) === "available"
     );
   } catch {
     return false;
@@ -71,11 +100,11 @@ export function startLiveSpeech(
   local: boolean,
   signal: AbortSignal,
   events: {
-    listening: () => void;
+    listening: (stream?: MediaStream) => void;
     preview: (text: string) => void;
     finishing: () => void;
     complete: (text: string) => void;
-    error: (message: string, useClinic: boolean) => void;
+    error: (message: string, useClinic: boolean, listened: boolean) => void;
   },
 ) {
   if (!Engine || !locale) throw new Error("Live speech unavailable");
@@ -85,8 +114,12 @@ export function startLiveSpeech(
   // One utterance per tap. Some engines leave short phrases as interim
   // forever in continuous mode. A natural pause can now finish the field.
   recognition.continuous = false;
-  if (local && "processLocally" in recognition)
+  if (local) {
+    if (!("processLocally" in recognition))
+      throw new Error("Offline speech unavailable");
     recognition.processLocally = true;
+    if ("quality" in recognition) recognition.quality = "dictation";
+  }
 
   let done = false;
   let stopping = false;
@@ -125,13 +158,18 @@ export function startLiveSpeech(
   function fail(message: string, useClinic = false) {
     if (done) return;
     close(true);
-    events.error(message, useClinic);
+    events.error(message, useClinic, listening);
   }
   function finish(timedOut = false) {
     if (done) return;
     // Never turn tentative words or an unfinished dosage into a saved note.
-    if (pending || (timedOut && !finalText)) {
-      fail("Live speech did not finish. Record again in Clinic mode.", true);
+    if (pending || !finalText) {
+      fail(
+        pending || timedOut
+          ? "Live speech did not finish."
+          : "Live speech returned no text.",
+        true,
+      );
       return;
     }
     close(timedOut);
@@ -150,7 +188,7 @@ export function startLiveSpeech(
       recognition.stop();
       release();
     } catch {
-      fail("Live speech stopped. Record again in Clinic mode.", true);
+      fail("Live speech stopped.", true);
     }
   }
   // Starting the service can precede actual microphone capture by seconds.
@@ -160,7 +198,7 @@ export function startLiveSpeech(
     listening = true;
     clearTimeout(timer);
     timer = window.setTimeout(stop, 30000);
-    events.listening();
+    events.listening(microphone);
   }
   recognition.onaudiostart = ready;
   recognition.onaudioend = () => {
@@ -193,16 +231,21 @@ export function startLiveSpeech(
     } else if (error === "no-speech") {
       fail("No speech heard. Check the microphone and try again.");
     } else {
-      fail(
-        "Live speech unavailable. Tap the mic again to use Clinic mode.",
-        true,
-      );
+      const reason =
+        error === "network"
+          ? "The browser lost its speech connection."
+          : error === "service-not-allowed"
+            ? "This browser blocked its speech service."
+            : error === "language-not-supported"
+              ? "The speech service cannot use this language."
+              : "The browser stopped recognizing speech.";
+      fail(reason, true);
     }
   };
   recognition.onend = () => finish();
   signal.addEventListener("abort", cancel, { once: true });
   timer = window.setTimeout(
-    () => fail("Live speech could not start. Try Clinic mode.", true),
+    () => fail("Live speech could not start.", true),
     10000,
   );
   if (supportsAudioTrack()) {
@@ -216,7 +259,7 @@ export function startLiveSpeech(
         try {
           recognition.start(stream.getAudioTracks()[0]);
         } catch {
-          fail("Live speech could not start. Try Clinic mode.", true);
+          fail("Live speech could not start.", true);
         }
       },
       () => fail("Check microphone access in your browser, then try again."),

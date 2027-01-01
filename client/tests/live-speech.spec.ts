@@ -18,12 +18,19 @@ async function visit(page: Page, available = true) {
     const testWindow = window as any;
     class MockSpeech {
       static async available() {
-        return "available";
+        return testWindow.localPack ?? "available";
+      }
+      static async install({ langs }: { langs: string[] }) {
+        testWindow.installed = langs[0];
+        if (testWindow.installFails) return false;
+        testWindow.localPack = "available";
+        return true;
       }
       processLocally = false;
       onaudiostart: (() => void) | null = null;
       start() {
         testWindow.speech = this;
+        if (testWindow.startFailure) throw new Error("service error");
         (this as any).onstart();
         if (!testWindow.deferAudio) this.onaudiostart?.();
       }
@@ -67,7 +74,9 @@ async function visit(page: Page, available = true) {
       return route.fulfill({ json: { patient, visits: [] } });
     if (path.endsWith("/draft")) {
       if (request.method() !== "GET") drafts.push(request.postData() || "");
-      return route.fulfill({ json: { version: drafts.length } });
+      return route.fulfill({
+        json: { version: request.method() === "GET" ? 0 : drafts.length },
+      });
     }
     if (path === "/api/transcribe") {
       uploads.push(url.search);
@@ -104,7 +113,7 @@ for (const width of [320, 1360]) {
         await visit(page);
       await expect(mode).toHaveValue("live");
       await expect(language).toHaveValue("en");
-      await expect(page.getByText(/may send audio/)).toBeVisible();
+      await expect(page.getByText(/runs on this device/)).toBeVisible();
       expect(
         await page
           .getByRole("dialog")
@@ -160,10 +169,12 @@ for (const width of [320, 1360]) {
   );
 }
 
-test("A failed session never uploads or saves a partial. Clinic retry captures a fresh clip", async ({
+test("Network failure during speech keeps the same clip in memory until the user chooses Clinic", async ({
   page,
 }) => {
-  const { mic, stop, notes, mode, uploads } = await visit(page);
+  const { mic, stop, notes, mode, uploads, drafts, language } =
+    await visit(page);
+  await notes.fill("Keep");
   await mic.click();
   await expect(stop).toBeVisible();
   await page.evaluate(() => {
@@ -173,15 +184,152 @@ test("A failed session never uploads or saves a partial. Clinic retry captures a
     });
     s.onerror({ error: "network" });
   });
+  await expect(page.getByText(/Still recording/)).toBeVisible();
+  await page.waitForTimeout(700);
+  await stop.click();
   await expect(mode).toHaveValue("clinic");
-  await expect(notes).toHaveValue("");
+  await expect(notes).toHaveValue("Keep");
+  expect(drafts.join("")).not.toContain("unconfirmed");
   expect(uploads).toEqual([]);
+  await language.selectOption("hi");
+  await page.getByRole("button", { name: "Use Clinic", exact: true }).click();
+  await expect(notes).toHaveValue("Keep From clinic");
+  expect(uploads).toEqual(["?language=en"]);
+  await language.selectOption("en");
+  await expect(mode).toHaveValue("clinic");
+  await page.reload();
+  await page.getByRole("button", { name: "Record visit", exact: true }).click();
+  await expect(mode).toHaveValue("clinic");
+  await mode.selectOption("live");
+  await expect(mode).toHaveValue("live");
+});
+
+test("Live fails after Stop, discard never uploads the recording", async ({
+  page,
+}) => {
+  const { mic, stop, mode, uploads } = await visit(page);
   await mic.click();
   await expect(stop).toBeVisible();
-  await page.waitForTimeout(750);
+  await page.waitForTimeout(530);
   await stop.click();
+  await page.evaluate(() =>
+    (window as any).speech.onerror({ error: "network" }),
+  );
+  await expect(mode).toHaveValue("clinic");
+  await expect(
+    page.getByRole("button", { name: "Use Clinic", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Discard", exact: true }).click();
+  await expect(mic).toBeEnabled();
+  expect(uploads).toEqual([]);
+});
+
+test("A late tap at the old Stop position cannot discard the recovered recording", async ({
+  page,
+}) => {
+  const { mic, stop, uploads } = await visit(page);
+  await mic.click();
+  await expect(stop).toBeVisible();
+  const box = (await stop.boundingBox())!;
+  await page.waitForTimeout(600);
+  await page.evaluate(() => {
+    const s = (window as any).speech;
+    s.onaudioend();
+    s.onend();
+  });
+  const recover = page.getByRole("button", { name: "Use Clinic", exact: true });
+  await expect(recover).toBeVisible();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(recover).toBeVisible();
+  expect(uploads).toEqual([]);
+});
+
+test("Startup error goes directly to a fresh Clinic recording", async ({
+  page,
+}) => {
+  const { mic, stop, mode, notes, uploads } = await visit(page);
+  await page.evaluate(() => {
+    (window as any).startFailure = true;
+  });
+  await mic.click();
+  await expect(stop).toBeVisible();
+  await expect(page.getByText(/Clinic is listening/)).toBeVisible();
+  await expect(mode).toHaveValue("clinic");
+  await page.waitForTimeout(700);
+  await stop.click();
+  const useClinic = page.getByRole("button", {
+    name: "Use Clinic",
+    exact: true,
+  });
+  await expect(useClinic).toBeVisible();
+  expect(uploads).toEqual([]);
+  await useClinic.click();
   await expect(notes).toHaveValue("From clinic");
   expect(uploads).toEqual(["?language=en"]);
+});
+
+test("An unanswered recovery offer expires without uploading or editing the note", async ({
+  page,
+}) => {
+  await page.clock.install();
+  const { mic, stop, notes, uploads } = await visit(page);
+  await notes.fill("Original");
+  await mic.click();
+  await expect(stop).toBeVisible();
+  await page.waitForTimeout(600);
+  await stop.click();
+  await page.evaluate(() => (window as any).speech.onend());
+  const recover = page.getByRole("button", { name: "Use Clinic", exact: true });
+  await expect(recover).toBeVisible();
+  await page.clock.fastForward(61000);
+  await expect(recover).toHaveCount(0);
+  await expect(page.getByText(/discarded after one minute/)).toBeVisible();
+  await expect(notes).toHaveValue("Original");
+  await expect(mic).toBeEnabled();
+  expect(uploads).toEqual([]);
+});
+
+test("A stalled pack check leaves Clinic available and eventually enables Live", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    (window as any).localPack = new Promise(() => {});
+  });
+  const { mic, mode } = await visit(page);
+  await mode.selectOption("clinic");
+  await expect(mic).toBeEnabled();
+  await mode.selectOption("live");
+  await expect(mic).toBeEnabled({ timeout: 5000 });
+});
+
+test("Offline speech is installed only by explicit action and is verified before use", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    (window as any).localPack = "downloadable";
+  });
+  const { mic, stop } = await visit(page);
+  const install = page.getByRole("button", { name: "Set up offline speech" });
+  await expect(install).toBeVisible();
+  expect(await page.evaluate(() => (window as any).installed)).toBeUndefined();
+  await page.evaluate(() => {
+    (window as any).installFails = true;
+  });
+  await install.click();
+  await expect(page.getByText(/Download failed/)).toBeVisible();
+  await page.evaluate(() => {
+    (window as any).installFails = false;
+  });
+  await page.getByRole("button", { name: "Retry offline setup" }).click();
+  await expect(page.getByText(/runs on this device/)).toBeVisible();
+  await mic.click();
+  await expect(stop).toBeVisible();
+  expect(
+    await page.evaluate(() => [
+      (window as any).installed,
+      (window as any).speech.processLocally,
+    ]),
+  ).toEqual(["en-IN", true]);
 });
 
 test("Unsupported browsers keep Clinic mode", async ({ page }) => {
@@ -215,6 +363,7 @@ test("Silence, permission errors and unconfirmed endings keep existing text", as
         { isFinal: false, 0: { transcript: "still speaking" } },
       ],
     });
+    s.onaudioend();
     s.onend();
   });
   await expect(mode).toHaveValue("clinic");

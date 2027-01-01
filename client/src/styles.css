@@ -66,6 +66,15 @@
 .visit-form .voice-mode small {
   line-height: 1.35;
 }
+.voice-field .speech-retry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 16px;
+}
+.voice-field .speech-retry button {
+  min-height: 36px;
+}
 .voice-field .speech-preview {
   display: block;
   color: var(--green);
