@@ -20,7 +20,7 @@ From the repository root on Windows, run the following to build a signed release
 & '.\mobile apk\Build APK.ps1'
 ```
 
-The script creates `mobile apk/Niva-Clinic.apk`. For the hosted build, the [Dockerfile](Dockerfile) fetches the [signed Android release](https://github.com/mr-kunal-07/Niva-Dr/releases/tag/v1.0.1) from GitHub and verifies its SHA-256 before packaging it. With each mobile update publish the signed APK first, then update the release URL and digest in the Dockerfile. The public installer contains the HTTPS address and requires clinic sign-in. The signed-in portal serves that file through **Profile → Install APK**. Use **Connection** on the Android sign-in screen to choose USB or your clinic’s HTTPS address.
+The script creates `mobile apk/Niva-Clinic.apk`. For the hosted build, the [Dockerfile](Dockerfile) fetches the [signed Android release](https://github.com/mr-kunal-07/Niva-Dr/releases/tag/v1.0.2) from GitHub and verifies its SHA-256 before packaging it. With each mobile update publish the signed APK first, then update the release URL and digest in the Dockerfile. The public installer contains the HTTPS address and requires clinic sign-in. The signed-in portal serves that file through **Profile → Install APK**. Use **Connection** on the Android sign-in screen to choose USB or your clinic’s HTTPS address.
 
 ## Combined web service on Render
 

@@ -24,6 +24,8 @@ import java.util.concurrent.*;
 
 public class MainActivity extends FlutterActivity {
     private final ExecutorService files = Executors.newSingleThreadExecutor();
+    // Serialize credential and origin changes, even across activity recreation.
+    private static final ExecutorService sessions = Executors.newSingleThreadExecutor();
     private final Recorder recorder = new Recorder();
     private Result pending, permission;
     private boolean reports;
@@ -56,11 +58,48 @@ public class MainActivity extends FlutterActivity {
             }
         });
     }
+    private void sessionCall(MethodCall c, Result r) {
+        sessions.execute(() -> {
+            try {
+                SessionStore store = new SessionStore(getNoBackupFilesDir());
+                switch (c.method) {
+                    case "address":
+                        r.success(getPreferences(MODE_PRIVATE).getString("origin", ""));
+                        return;
+                    case "setAddress": {
+                        String address = c.argument("value");
+                        SharedPreferences prefs = getPreferences(MODE_PRIVATE);
+                        if (!address.equals(prefs.getString("origin", ""))) {
+                            store.clear();
+                            if (!prefs.edit().putString("origin", address).commit()) throw new IOException();
+                        }
+                        break;
+                    }
+                    case "readSession":
+                        r.success(store.read(c.argument("origin")));
+                        return;
+                    case "writeSession":
+                        Number expiry = c.argument("expiresAt");
+                        store.write(c.argument("origin"), c.argument("token"), expiry.longValue());
+                        break;
+                    case "clearSession":
+                        store.clear();
+                        break;
+                    default:
+                        r.notImplemented();
+                        return;
+                }
+                r.success(null);
+            } catch (Exception ex) {
+                r.error("session_storage", "Could not access secure sign-in storage on this phone.", null);
+            }
+        });
+    }
     private void call(MethodCall c,Result r){
         try{
             switch(c.method){
-                case "address":r.success(getPreferences(MODE_PRIVATE).getString("origin",""));break;
-                case "setAddress":getPreferences(MODE_PRIVATE).edit().putString("origin",c.argument("value")).apply();r.success(null);break;
+                case "address":case "setAddress":case "readSession":case "writeSession":case "clearSession":
+                    sessionCall(c,r);break;
                 case "external":{
                     Uri uri=Uri.parse(c.argument("url"));
                     boolean phone="tel".equals(uri.getScheme());

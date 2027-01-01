@@ -36,8 +36,8 @@ RUN go test -v ./... && go build -trimpath -ldflags="-s -w" -o /bin/niva .
 # Pin the signed release served by Profile. Keep signing material out of the image.
 FROM voice AS installer
 WORKDIR /tmp
-RUN curl --proto '=https' --proto-redir '=https' -fLsS --retry 3 https://github.com/mr-kunal-07/Niva-Dr/releases/download/v1.0.1/Niva-Clinic.apk -o Niva-Clinic.apk \
-    && echo "0572f3fd316f58925d858eeea9bb19ae435347b989b8b5ada0e4cf9640c3dd6a  Niva-Clinic.apk" | sha256sum -c -
+RUN curl --proto '=https' --proto-redir '=https' -fLsS --retry 3 https://github.com/mr-kunal-07/Niva-Dr/releases/download/v1.0.2/Niva-Clinic.apk -o Niva-Clinic.apk \
+    && echo "7a50d8b680429fca8f5f4a493745aab89017b7969568eb291c06d44947abe0a0  Niva-Clinic.apk" | sha256sum -c -
 
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libstdc++6 \

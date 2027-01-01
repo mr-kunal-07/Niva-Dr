@@ -100,13 +100,30 @@ class _LoginState extends State<LoginScreen> {
         throw ApiError('Check the clinic server address.');
       }
       if (!mounted || id != request) return;
+      if (api.hasSession) {
+        final user = s['user'];
+        if (user is Json &&
+            user['email'] is String &&
+            (user['email'] as String).isNotEmpty) {
+          // Only expose the dashboard after the server accepts the token
+          // and the profile has loaded for the same clinic.
+          final profile = await api.get('profile');
+          if (!mounted || id != request) return;
+          api.profile = profile;
+          api.email = user['email'];
+          navigator.currentState!.pushNamedAndRemoveUntil('/', (_) => false);
+          return;
+        }
+        await api.clearSession();
+        if (!mounted || id != request) return;
+      }
       setState(() {
         setup = s['setup'] == true;
         online = true;
       });
     } on TimeoutException {
       if (!mounted || id != request) return;
-      api.reset();
+      api.restartTransport();
       error =
           'The clinic server did not respond. Check your connection and retry.';
     } catch (e) {
@@ -124,7 +141,13 @@ class _LoginState extends State<LoginScreen> {
     if (!online) {
       final attempt = request + 1;
       await probe();
-      if (!mounted || attempt != request || !online || probing || busy) return;
+      if (!mounted ||
+          attempt != request ||
+          !online ||
+          probing ||
+          busy ||
+          api.email.isNotEmpty)
+        return;
     }
     final address = email.text.trim();
     if (!address.contains('@') ||
@@ -146,10 +169,17 @@ class _LoginState extends State<LoginScreen> {
         'email': address,
         'password': pw.text,
       });
-      api.email = user['email'];
-      api.profile = await api.get('profile');
       if (!mounted) return;
       pw.clear();
+      final profile = await api.get('profile');
+      if (!mounted) return;
+      api.profile = profile;
+      api.email = user['email'];
+      if (api.sessionSaveFailed) {
+        toast(
+          'Signed in for this app session only. Your phone could not save the session.',
+        );
+      }
       TextInput.finishAutofillContext();
       Navigator.of(context).pushNamedAndRemoveUntil('/', (_) => false);
     } catch (e) {
@@ -158,8 +188,8 @@ class _LoginState extends State<LoginScreen> {
           busy = false;
           error = '$e';
         });
-        if (api.email.isNotEmpty) {
-          api.reset();
+        if (api.hasSession) {
+          online = false;
           setup = false;
         }
       }
@@ -182,10 +212,14 @@ class _LoginState extends State<LoginScreen> {
       error = '';
     });
     try {
-      await Native.setAddress(url);
-      if (!mounted) return;
-      api.reset();
-      api.origin = url;
+      if (url != api.origin) {
+        await Native.setAddress(url);
+        if (!mounted) return;
+        api.reset();
+        api.origin = url;
+      } else {
+        api.restartTransport();
+      }
       pw.clear();
     } catch (e) {
       if (mounted) setState(() => error = 'Could not save the connection. $e');
@@ -265,44 +299,59 @@ class _LoginState extends State<LoginScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              Text(
-                                setup ? 'Create your account' : 'Welcome back',
-                                style: const TextStyle(
-                                  fontSize: 26,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: -1,
+                              if (api.hasSession) ...[
+                                const Text(
+                                  'Opening your clinic',
+                                  style: TextStyle(
+                                    fontSize: 21,
+                                    fontWeight: FontWeight.w700,
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(height: 5),
-                              Text(
-                                setup
-                                    ? 'Set up secure access to your clinic.'
-                                    : 'Sign in to manage your patients and follow-ups.',
-                                style: const TextStyle(
-                                  color: muted,
-                                  fontSize: 14,
+                                const SizedBox(height: 12),
+                                if (probing || busy)
+                                  const LinearProgressIndicator(),
+                              ] else ...[
+                                Text(
+                                  setup
+                                      ? 'Create your account'
+                                      : 'Welcome back',
+                                  style: const TextStyle(
+                                    fontSize: 26,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: -1,
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(height: 17),
-                              fieldLabel('Email ID'),
-                              const SizedBox(height: 5),
-                              TextField(
-                                controller: email,
-                                keyboardType: TextInputType.emailAddress,
-                                autocorrect: false,
-                                textInputAction: TextInputAction.next,
-                                autofillHints: const [AutofillHints.username],
-                                decoration: const InputDecoration(
-                                  hintText: 'doctor@clinic.com',
+                                const SizedBox(height: 5),
+                                Text(
+                                  setup
+                                      ? 'Set up secure access to your clinic.'
+                                      : 'Sign in to manage your patients and follow-ups.',
+                                  style: const TextStyle(
+                                    color: muted,
+                                    fontSize: 14,
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(height: 13),
-                              SecretField(
-                                'Password',
-                                pw,
-                                create: setup,
-                                submit: login,
-                              ),
+                                const SizedBox(height: 17),
+                                fieldLabel('Email ID'),
+                                const SizedBox(height: 5),
+                                TextField(
+                                  controller: email,
+                                  keyboardType: TextInputType.emailAddress,
+                                  autocorrect: false,
+                                  textInputAction: TextInputAction.next,
+                                  autofillHints: const [AutofillHints.username],
+                                  decoration: const InputDecoration(
+                                    hintText: 'doctor@clinic.com',
+                                  ),
+                                ),
+                                const SizedBox(height: 13),
+                                SecretField(
+                                  'Password',
+                                  pw,
+                                  create: setup,
+                                  submit: login,
+                                ),
+                              ],
                               if (error.isNotEmpty)
                                 Padding(
                                   padding: const EdgeInsets.only(top: 10),
@@ -322,34 +371,39 @@ class _LoginState extends State<LoginScreen> {
                                     style: _hint,
                                   ),
                                 ),
-                              const SizedBox(height: 15),
-                              FilledButton(
-                                onPressed: busy || probing ? null : login,
-                                child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Flexible(
-                                      child: Text(
-                                        probing
-                                            ? 'Connecting…'
-                                            : setup
-                                            ? 'Create account'
-                                            : 'Sign in',
-                                      ),
-                                    ),
-                                    const SizedBox(width: 10),
-                                    if (busy || probing)
-                                      const SizedBox.square(
-                                        dimension: 18,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
+                              if (!api.hasSession) ...[
+                                const SizedBox(height: 15),
+                                FilledButton(
+                                  onPressed: busy || probing ? null : login,
+                                  child: Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Flexible(
+                                        child: Text(
+                                          probing
+                                              ? 'Connecting…'
+                                              : setup
+                                              ? 'Create account'
+                                              : 'Sign in',
                                         ),
-                                      )
-                                    else
-                                      const Icon(Icons.arrow_forward, size: 18),
-                                  ],
+                                      ),
+                                      const SizedBox(width: 10),
+                                      if (busy || probing)
+                                        const SizedBox.square(
+                                          dimension: 18,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        )
+                                      else
+                                        const Icon(
+                                          Icons.arrow_forward,
+                                          size: 18,
+                                        ),
+                                    ],
+                                  ),
                                 ),
-                              ),
+                              ],
                               const SizedBox(height: 4),
                               TextButton.icon(
                                 onPressed: busy ? null : configure,
@@ -575,11 +629,10 @@ class _AccountState extends State<AccountScreen> {
   Future<void> logout() async {
     setState(() => busy = true);
     try {
-      await api.post('logout');
-    } catch (_) {
-      toast('Signed out locally. The clinic server could not be reached.');
+      await api.logout();
+    } on ApiError catch (e) {
+      toast(e.message);
     }
-    api.reset();
     navigator.currentState?.pushNamedAndRemoveUntil('/login', (_) => false);
   }
 

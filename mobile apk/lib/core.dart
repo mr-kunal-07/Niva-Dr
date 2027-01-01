@@ -76,19 +76,108 @@ class Api {
 
   Json profile = {};
   String _cookie = '';
+  String? _cookieOrigin;
+  bool sessionSaveFailed = false;
+  bool get hasSession => _cookie.isNotEmpty && _cookieOrigin == origin;
+  static final _tokenPattern = RegExp(r'^[A-Za-z0-9_-]{43}$');
   int _generation = 0;
+
+  // A saved cookie only permits a server check. Never restore an account,
+  // profile or patient data from local storage.
+  Future<void> restoreSession() async {
+    final server = origin;
+    final generation = _generation;
+    try {
+      final token = await Native.readSession(server);
+      if (generation != _generation || server != origin) return;
+      if (token != null && _tokenPattern.hasMatch(token)) {
+        _cookie = 'niva_session=$token';
+        _cookieOrigin = server;
+      }
+    } on ApiError {
+      // A missing or invalidated Keystore key must not block manual sign-in.
+    }
+  }
+
+  Future<void> _acceptLogin(HttpClientResponse response, Uri uri) async {
+    final cookies = response.cookies.where((c) => c.name == 'niva_session');
+    final cookie = cookies.length == 1 ? cookies.single : null;
+    final age = cookie?.maxAge;
+    if (cookie == null ||
+        !_tokenPattern.hasMatch(cookie.value) ||
+        !cookie.httpOnly ||
+        cookie.path != '/' ||
+        (uri.scheme == 'https' && !cookie.secure) ||
+        (age != null && age <= 0)) {
+      throw ApiError('Invalid clinic session. Please sign in again.');
+    }
+    _cookie = 'niva_session=${cookie.value}';
+    _cookieOrigin = uri.origin;
+    sessionSaveFailed = false;
+    if (age == null) return;
+    final expires = DateTime.now().add(
+      Duration(seconds: age.clamp(1, 8 * 3600)),
+    );
+    try {
+      await Native.writeSession(
+        uri.origin,
+        cookie.value,
+        expires.millisecondsSinceEpoch,
+      );
+    } on ApiError {
+      sessionSaveFailed = true;
+    }
+  }
+
+  Future<void> clearSession() async {
+    final saved = _cookie.isNotEmpty;
+    reset();
+    if (saved) await Native.clearSession();
+  }
+
+  // Remove the saved token before waiting on a potentially sleeping server.
+  // Keep the in-memory token only long enough to revoke it remotely.
+  Future<void> logout() async {
+    bool cleared = _cookie.isEmpty;
+    try {
+      if (!cleared) {
+        try {
+          await Native.clearSession();
+          cleared = true;
+        } on ApiError {
+          // A successful server revocation also prevents restoration.
+        }
+      }
+      await post('logout');
+    } catch (_) {
+      throw ApiError(
+        cleared
+            ? 'Signed out locally. The clinic server could not be reached.'
+            : 'Could not confirm logout. Reconnect and try again before sharing this phone.',
+      );
+    } finally {
+      reset();
+    }
+  }
+
   void Function()? onExpired;
   HttpClient _client = _newClient();
   static HttpClient _newClient() => HttpClient()
     ..connectionTimeout = const Duration(seconds: 8)
     ..idleTimeout = const Duration(seconds: 18);
-  void reset() {
+  void restartTransport() {
     _generation++;
     _client.close(force: true);
     _client = _newClient();
+  }
+
+  void reset() {
+    restartTransport();
     profile = {};
     email = '';
     _cookie = '';
+    _cookieOrigin = null;
+    sessionSaveFailed = false;
     PaintingBinding.instance.imageCache.clear();
     PaintingBinding.instance.imageCache.clearLiveImages();
   }
@@ -159,8 +248,9 @@ class Api {
       }
       req.followRedirects = false;
       req.headers.set('X-Niva', '1');
-      if (_cookie.isNotEmpty)
+      if (hasSession && uri.origin == _cookieOrigin) {
         req.headers.set(HttpHeaders.cookieHeader, _cookie);
+      }
       if (raw != null || body != null) {
         final data = raw ?? utf8.encode(jsonEncode(body));
         req.headers.set(
@@ -190,9 +280,16 @@ class Api {
       }
       if (generation != _generation) throw ApiError('Session changed.');
       final status = response.statusCode;
-      if (status == 401 && path != 'login' && email.isNotEmpty) {
-        reset();
-        onExpired?.call();
+      if (status == 401 &&
+          path != 'login' &&
+          (hasSession || email.isNotEmpty)) {
+        final notify = email.isNotEmpty;
+        try {
+          await clearSession();
+        } on ApiError {
+          // The server has already rejected this token.
+        }
+        if (notify) onExpired?.call();
       }
       if (status >= 300 && status < 400)
         throw ApiError('Use the final HTTPS address for your clinic.', status);
@@ -203,13 +300,22 @@ class Api {
         } catch (_) {}
         throw ApiError(msg, status);
       }
-      for (final cookie in response.cookies) {
-        if (cookie.name == 'niva_session')
-          _cookie = cookie.value.isEmpty ? '' : 'niva_session=${cookie.value}';
-      }
       if (binary) return buffer.takeBytes();
-      if (buffer.isEmpty) return <String, dynamic>{};
-      return jsonDecode(utf8.decode(buffer.takeBytes()));
+      final decoded = buffer.isEmpty
+          ? <String, dynamic>{}
+          : jsonDecode(utf8.decode(buffer.takeBytes()));
+      if (method == 'POST' && (path == 'login' || path == 'setup')) {
+        if (decoded is! Json ||
+            decoded['email'] is! String ||
+            uri.origin != origin) {
+          throw ApiError('Invalid sign-in response.');
+        }
+        await _acceptLogin(response, uri);
+        if (generation != _generation || origin != uri.origin) {
+          throw ApiError('Session changed.');
+        }
+      }
+      return decoded;
     } on ApiError {
       rethrow;
     } on HandshakeException {
@@ -246,6 +352,18 @@ class Native {
     }
   }
 
+  static Future<String?> readSession(String origin) =>
+      _call('readSession', {'origin': origin});
+  static Future<void> writeSession(
+    String origin,
+    String token,
+    int expiresAt,
+  ) => _call('writeSession', {
+    'origin': origin,
+    'token': token,
+    'expiresAt': expiresAt,
+  });
+  static Future<void> clearSession() => _call('clearSession');
   static Future<String> address() => _call('address');
   static Future<void> setAddress(String value) =>
       _call('setAddress', {'value': value});

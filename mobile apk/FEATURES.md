@@ -1,6 +1,6 @@
 # Niva Clinic on Android
 
-The Flutter client uses the same Go API and clinic records as the [React portal](../client/src). Use the same clinic address and doctor account on both devices. The phone needs a connection to the server. The app holds the session in memory, so a fresh process requires sign-in.
+The Flutter client uses the same Go API and clinic records as the [React portal](../client/src). Use the same clinic address and doctor account on both devices. The phone needs a connection to the server. The app restores a valid session after a restart. The server checks the session and returns the clinic profile before the dashboard opens.
 
 ## Where to find each workflow
 

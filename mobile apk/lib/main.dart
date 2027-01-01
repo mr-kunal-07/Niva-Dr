@@ -12,6 +12,7 @@ import 'core.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   api.restoreAddress(await Native.address());
+  await api.restoreSession();
   runApp(const NivaApp());
 }
 
@@ -201,8 +202,11 @@ class _App extends State<NivaApp> with WidgetsBindingObserver {
     try {
       final r = await api.get('session');
       if (r['user'] == null && current == api.email) {
-        api.reset();
-        expire();
+        try {
+          await api.clearSession();
+        } finally {
+          expire();
+        }
       }
     } catch (_) {
     } finally {

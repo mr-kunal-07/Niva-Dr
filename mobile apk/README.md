@@ -2,6 +2,12 @@
 
 This is the Flutter version of the clinic portal. It uses the existing Go server and its Supabase database. Use your regular clinic email and password. There is no separate mobile account or copy of patient records. See the [feature guide](FEATURES.md) for screen-by-screen coverage.
 
+## Stay signed in
+
+Sign in once after updating from 1.0.1. Closing the app and restarting the phone preserve your session for the remaining part of the server's eight-hour sign-in period. The app encrypts the session token with Android Keystore and verifies it online before showing the dashboard. It does not store your password or patient records. On a network failure, use **Retry connection**.
+
+**Profile → Logout** clears this phone's session. Signing out while offline clears the local token even when the server cannot be reached. Switching clinic addresses also removes the saved session. A new login is required after expiry or server revocation.
+
 ## Connect to the clinic server
 
 If the APK includes your clinic's HTTPS address, a new installation connects there automatically. Check the address on the sign-in screen before entering your email and password. A sleeping Render service may take up to 90 seconds to respond. **Retry connection** checks the server again without submitting your password.

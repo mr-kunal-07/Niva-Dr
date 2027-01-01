@@ -11,6 +11,15 @@ class TestAccount extends Api {
   Completer<void>? pendingLogin;
   int sessionRequests = 0;
   bool setup = false, online = true, expired = false;
+  bool saved = false;
+  @override
+  bool get hasSession => saved || super.hasSession;
+  @override
+  Future<void> clearSession() async {
+    saved = false;
+    await super.clearSession();
+  }
+
   final List<String> requests = [];
   @override
   Future<dynamic> get(String path) async {
@@ -22,7 +31,8 @@ class TestAccount extends Api {
     if (path == 'session')
       return <String, dynamic>{
         'setup': setup,
-        if (!expired && email.isNotEmpty) 'user': {'email': email},
+        if (!expired && (email.isNotEmpty || saved))
+          'user': {'email': email.isNotEmpty ? email : 'doctor@example.test'},
       };
     if (path == 'profile')
       return <String, dynamic>{
@@ -136,6 +146,60 @@ void main() {
       );
     },
   );
+  testWidgets('Restart checks the saved session before showing the dashboard', (
+    t,
+  ) async {
+    service.saved = true;
+    service.pendingSession = Completer<Json>();
+    await mount(t, waiting: true);
+    await t.pump(const Duration(seconds: 2));
+    expect(find.text('Opening your clinic'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    expect(find.text('Test clinic'), findsNothing);
+    service.pendingSession!.complete({
+      'user': {'email': 'doctor@example.test'},
+    });
+    await t.pumpAndSettle();
+    expect(find.text('Test clinic'), findsOneWidget);
+    expect(api.email, 'doctor@example.test');
+    expect(service.sessionRequests, 1);
+    expect(service.requests, isEmpty);
+    expect(navigator.currentState!.canPop(), isFalse);
+    await t.pumpWidget(const SizedBox());
+  });
+  testWidgets(
+    'Revoked session prompts for credentials without showing records',
+    (t) async {
+      service.saved = true;
+      service.expired = true;
+      await mount(t);
+      expect(service.saved, isFalse);
+      expect(api.email, isEmpty);
+      expect(find.text('Sign in'), findsOneWidget);
+      expect(find.text('Test clinic'), findsNothing);
+      expect(service.requests, isEmpty);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+  testWidgets('Offline restart keeps the saved session for a safe retry', (
+    t,
+  ) async {
+    service.saved = true;
+    service.online = false;
+    await mount(t);
+    expect(find.text('Retry connection'), findsOneWidget);
+    expect(find.text('Test clinic'), findsNothing);
+    expect(find.byType(TextField), findsNothing);
+    expect(api.email, isEmpty);
+    service.online = true;
+    await t.ensureVisible(find.text('Retry connection'));
+    await t.tap(find.text('Retry connection'));
+    await t.pumpAndSettle();
+    expect(find.text('Test clinic'), findsOneWidget);
+    expect(service.sessionRequests, 2);
+    expect(service.requests, isEmpty);
+    await t.pumpWidget(const SizedBox());
+  });
   testWidgets('Cold start waits for the session and only sends one login', (
     t,
   ) async {
