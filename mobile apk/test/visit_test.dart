@@ -49,6 +49,8 @@ class _Clinic extends Api {
     },
   ];
   final requests = <String>[];
+  bool available = true;
+  final conversations = <Json>[];
   Json? saved;
   Json? savedTemplate;
   String? reminder;
@@ -58,6 +60,8 @@ class _Clinic extends Api {
   final clips = <Uint8List>[];
   @override
   Future<dynamic> get(String path) async {
+    if (path == 'consultation-assistant')
+      return {'enabled': available, 'provider': 'Niva clinic server'};
     if (path == 'patients/p/draft') return draft;
     if (path == 'consultation-tools') {
       return {
@@ -101,10 +105,20 @@ class _Clinic extends Api {
   @override
   Future<dynamic> post(String path, [Object? data]) async {
     requests.add(path);
-    if (path == 'consultation-tools') {
+    if (path == 'consultation-assistant') {
+      conversations.add(data as Json);
+      return {
+        'complaint': 'Synthetic concern',
+        'notes': 'Private observation',
+        'advice': 'Confirmed advice',
+        'medicines': ['Test medicine'],
+        'warnings': ['Check the instruction'],
+      };
+    } else if (path == 'consultation-tools') {
       savedTemplate = data as Json;
     } else if (path == 'patients/p/visits') {
       saved = data as Json;
+      return {...saved!, 'version': 1, 'id': 'saved-1'};
     } else {
       throw StateError('Unexpected POST $path');
     }
@@ -181,6 +195,7 @@ Future<dynamic> _bridge(MethodCall call) async {
     case 'start':
     case 'cancel':
     case 'save':
+    case 'sharePrescription':
     case 'printPdf':
       return null;
     case 'stop':
@@ -720,6 +735,182 @@ void main() {
     await t.pumpAndSettle();
     expect(clinic.audio, ['en']);
   });
+  testWidgets(
+    'Conversation uses TinyASR, requires review and shares only a saved prescription',
+    (t) async {
+      _liveAvailable = true;
+      await _show(t, width: 320);
+      await _tap(t, 'Record conversation');
+      await _tap(t, 'Start recording');
+      await _tap(t, 'Cancel');
+      expect(_calls.any((c) => c.method == 'liveStart'), isFalse);
+      await _tap(t, 'Start recording');
+      await _tap(t, 'Agree and record');
+      final id = _liveSession;
+      expect(id, isNegative);
+      final args = _calls.lastWhere((c) => c.method == 'liveStart').arguments;
+      expect(args['conversation'], true);
+      expect(args['language'], 'en-IN');
+      await _speech(t, id, 'ready');
+      await _speech(t, id, 'partial', 'Patient complaint');
+      await _speech(t, id, 'partial', 'Private speech');
+      expect(find.text('Patient complaint'), findsNothing);
+      expect(clinic.drafts, isEmpty);
+      await _press(t, find.textContaining('Stop recording'));
+      await _speech(t, id, 'end');
+      await _speech(t, id, 'final', 'Private speech\nTest medicine');
+      expect(clinic.audio, isEmpty);
+      expect(clinic.conversations, isEmpty);
+      expect(clinic.drafts, isEmpty);
+      const reviewed =
+          'Patient: corrected private speech\nDoctor: Test medicine';
+      await _type(
+        t,
+        _field('Record, type or paste the conversation'),
+        reviewed,
+      );
+      await _tap(t, 'Format conversation');
+      expect(clinic.conversations.single, {
+        'transcript': reviewed,
+        'consent': true,
+      });
+      expect(find.text('Review prescription'), findsOneWidget);
+      expect(find.textContaining('Check the instruction'), findsOneWidget);
+      expect(clinic.drafts, isEmpty);
+      final apply = find.widgetWithText(FilledButton, 'Apply reviewed fields');
+      expect(t.widget<FilledButton>(apply).onPressed, isNull);
+      await _press(t, find.byType(Checkbox));
+      expect(t.widget<FilledButton>(apply).onPressed, isNotNull);
+      await _type(
+        t,
+        find.byKey(const ValueKey('review-treatment')),
+        'Checked medicine',
+      );
+      expect(t.widget<FilledButton>(apply).onPressed, isNull);
+      await _press(t, find.byType(Checkbox));
+      await _tap(t, 'Apply reviewed fields');
+      await t.pump(const Duration(milliseconds: 550));
+      final draft = clinic.drafts.last['fields'];
+      expect(draft['complaint'], 'Synthetic concern');
+      expect(draft['treatment'], 'Checked medicine');
+      expect(draft['notes'], 'Private observation');
+      expect(jsonEncode(draft), isNot(contains('private speech')));
+      expect(jsonEncode(draft), isNot(contains('Check the instruction')));
+      expect(clinic.saved, isNull);
+      await _tap(t, 'Save visit');
+      expect(find.text('Prescription ready'), findsOneWidget);
+      expect(clinic.saved!['advice'], 'Confirmed advice');
+      await _tap(t, 'Download prescription PDF');
+      expect(_calls.last.method, 'save');
+      final pdf =
+          _calls.lastWhere((c) => c.method == 'makePdf').arguments['lines']
+              as List;
+      expect(pdf, contains('Checked medicine'));
+      expect(pdf, contains('Confirmed advice'));
+      expect(pdf, isNot(contains('Private observation')));
+      expect(pdf.join(), isNot(contains('private speech')));
+      Future<void> share() async {
+        // A busy indicator animates behind the confirmation dialog.
+        final button = find.text('Share on WhatsApp');
+        await t.ensureVisible(button);
+        await t.pump();
+        await t.tap(button);
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 350));
+      }
+
+      await share();
+      await _tap(t, 'Cancel');
+      expect(_calls.any((c) => c.method == 'sharePrescription'), isFalse);
+      await share();
+      await _tap(t, 'Open WhatsApp');
+      expect(_calls.last.method, 'sharePrescription');
+      expect(_calls.last.arguments['reviewed'], isTrue);
+      expect(_calls.last.arguments['bytes'], isA<Uint8List>());
+      await _tap(t, 'Done');
+    },
+  );
+
+  testWidgets(
+    'Interrupted consultation keeps partial words, ignores old results and discards on close',
+    (t) async {
+      _liveAvailable = true;
+      await _show(t, width: 390);
+      await _voice(t, 'Dictate Reason for visit');
+      await _speech(t, _liveSession, 'ready');
+      expect(
+        t
+            .widget<OutlinedButton>(
+              find.widgetWithText(OutlinedButton, 'Record conversation'),
+            )
+            .onPressed,
+        isNull,
+      );
+      await _voice(t, 'Discard dictation Reason for visit');
+      await _tap(t, 'Record conversation');
+      await _tap(t, 'Start recording');
+      await _tap(t, 'Agree and record');
+      final id = _liveSession;
+      await _speech(t, id, 'ready');
+      await _speech(t, id, 'partial', 'First part');
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await t.pump();
+      expect(
+        _calls.any((c) => c.method == 'liveStop' && c.arguments['id'] == id),
+        isTrue,
+      );
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await _speech(t, id, 'end');
+      await _speech(t, id, 'partial', 'First part retained');
+      await _speech(t, id, 'error', 'Recording interrupted');
+      expect(find.text('First part retained'), findsOneWidget);
+      await _tap(t, 'Continue recording');
+      await _tap(t, 'Agree and record');
+      final second = _liveSession;
+      await _speech(t, id, 'final', 'Old result');
+      await _speech(t, second, 'ready');
+      await _speech(t, second, 'final', 'Last part');
+      expect(find.text('First part retained\nLast part'), findsOneWidget);
+      await _press(t, find.byTooltip('Close'));
+      await _tap(t, 'Discard');
+      expect(clinic.conversations, isEmpty);
+      expect(clinic.audio, isEmpty);
+      expect(clinic.drafts, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'Manual template works offline, preserves existing fields and corrects long input',
+    (t) async {
+      clinic.available = false;
+      await _show(t, width: 320);
+      await _type(t, _field('Symptoms or follow-up reason'), 'Keep this');
+      await _tap(t, 'Record conversation');
+      await _tap(t, 'Start recording');
+      await _tap(t, 'Agree and record');
+      expect(find.textContaining('TinyASR unavailable'), findsWidgets);
+      final source = _field('Record, type or paste the conversation');
+      await _type(t, source, 'a' * 32001);
+      expect(find.textContaining('Shorten the transcript'), findsOneWidget);
+      await _type(t, source, 'Doctor confirmed directions');
+      expect(find.text('Format conversation'), findsNothing);
+      await _tap(t, 'Fill template manually');
+      expect(find.text('Keep this'), findsOneWidget);
+      await _type(
+        t,
+        find.byKey(const ValueKey('review-treatment')),
+        'Verified entry',
+      );
+      await _press(t, find.byType(Checkbox));
+      await _tap(t, 'Apply reviewed fields');
+      await _tap(t, 'Save visit');
+      expect(clinic.saved!['complaint'], 'Keep this');
+      expect(clinic.saved!['treatment'], 'Verified entry');
+      expect(clinic.conversations, isEmpty);
+      expect(clinic.audio, isEmpty);
+      await _tap(t, 'Done');
+    },
+  );
   testWidgets('History, revisions, PDF privacy, print and deletion actions', (
     t,
   ) async {

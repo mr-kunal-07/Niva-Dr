@@ -285,7 +285,13 @@ class Api {
       final response = await req.close().timeout(
         starting
             ? clinicStartupTimeout
-            : Duration(seconds: path.startsWith('transcribe') ? 55 : 25),
+            : Duration(
+                seconds:
+                    path.startsWith('transcribe') ||
+                        (method == 'POST' && path == 'consultation-assistant')
+                    ? 55
+                    : 25,
+              ),
       );
       final buffer = BytesBuilder(copy: false);
       await for (final chunk in response.timeout(const Duration(seconds: 25))) {
@@ -417,6 +423,8 @@ class Native {
   }) => _call('makePdf', {'title': title, 'lines': lines, 'logo': logo});
   static Future<void> printPdf(Uint8List pdf, String title) =>
       _call('printPdf', {'bytes': pdf, 'title': title});
+  static Future<void> sharePrescription(Uint8List pdf) =>
+      _call('sharePrescription', {'bytes': pdf, 'reviewed': true});
   static Future<void> startRecording() => _call('start');
   static Future<Uint8List> stopRecording() => _call('stop');
   static Future<void> cancelRecording() => _call('cancel');
@@ -431,8 +439,9 @@ class Native {
   static Future<bool> startLive(
     int id,
     String locale,
-    void Function(String type, String text, Uint8List? pcm) event,
-  ) async {
+    void Function(String type, String text, Uint8List? pcm) event, {
+    bool conversation = false,
+  }) async {
     _liveId = id;
     _channel.setMethodCallHandler((call) async {
       final args = call.arguments;
@@ -450,7 +459,11 @@ class Native {
       }
     });
     try {
-      return await _call<bool>('liveStart', {'id': id, 'language': locale});
+      return await _call<bool>('liveStart', {
+        'id': id,
+        'language': locale,
+        if (conversation) 'conversation': true,
+      });
     } on MissingPluginException {
       return false;
     }

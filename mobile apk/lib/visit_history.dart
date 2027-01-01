@@ -40,6 +40,139 @@ Widget _facts(Json visit) => Column(
   ],
 );
 
+Future<void> _visitDocument(
+  BuildContext context,
+  Json p,
+  Json v, {
+  bool summary = false,
+  bool share = false,
+}) async {
+  if (share &&
+      !await confirm(
+        context,
+        'Share prescription PDF?',
+        'Verify the medicines, dose and instructions for ${p['name']} (${patientID(p['number'])}). Confirm permission to share this PDF. Choose the correct recipient${(p['phone'] ?? '') == '' ? '' : ' · ${p['phone']}'} in WhatsApp before sending.',
+        action: 'Open WhatsApp',
+      ))
+    return;
+  if (!context.mounted) return;
+  final Json clinic = await api.get('profile');
+  if (!context.mounted) return;
+  final String name = (clinic['clinicName'] ?? '').isEmpty
+      ? 'Clinic'
+      : clinic['clinicName'];
+  final String logo = clinic['logo'] ?? '';
+  final id = patientID(p['number']);
+  final lines = [
+    '${summary ? "Consultation summary" : "Prescription"}   /   ${date(v['visitedOn'])}   /   v${v['version']}',
+    '# ${p['name']}',
+    '$id    ·    DOB ${date(p['dob'])}    ·    ${p['gender']}',
+    if (summary) ...[
+      '# Reason for visit',
+      v['complaint'].toString(),
+      for (final e in _items(v).entries) ...['# ${e.key}', e.value],
+    ] else ...[
+      '# Rx   /   Treatment and medicines',
+      v['treatment'].toString(),
+      if ((v['advice'] ?? '') != '') ...[
+        '# Advice and precautions',
+        v['advice'].toString(),
+      ],
+      if ((v['followUp'] ?? '') != '') ...[
+        '# Follow-up date',
+        date(v['followUp']),
+      ],
+      '',
+      'Doctor’s signature ___________________',
+    ],
+  ];
+  final pdf = await Native.makePdf(
+    name,
+    lines,
+    logo: logo.isEmpty ? null : base64Decode(logo.split(',').last),
+  );
+  if (!context.mounted) return;
+  if (summary) {
+    await Native.printPdf(pdf, 'Consultation summary · $id');
+  } else if (share) {
+    await Native.sharePrescription(pdf);
+  } else {
+    await Native.save(
+      pdf,
+      'Prescription-$id-${v['visitedOn']}-v${v['version']}.pdf',
+      'application/pdf',
+    );
+  }
+}
+
+class _PrescriptionOptions extends StatefulWidget {
+  const _PrescriptionOptions(this.patient, this.visit);
+  final Json patient, visit;
+  @override
+  State<_PrescriptionOptions> createState() => _PrescriptionOptionsState();
+}
+
+class _PrescriptionOptionsState extends State<_PrescriptionOptions> {
+  bool busy = false;
+  String error = '';
+  Future<void> open(bool share) async {
+    if (busy) return;
+    setState(() {
+      busy = true;
+      error = '';
+    });
+    try {
+      await _visitDocument(context, widget.patient, widget.visit, share: share);
+    } catch (e) {
+      if (mounted) setState(() => error = e.toString());
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.patient, v = widget.visit;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          '${p['name']} · ${patientID(p['number'])} · ${date(v['visitedOn'])}',
+          style: _label,
+        ),
+        _gap,
+        Text(v['treatment']),
+        if ((v['advice'] ?? '') != '') Text(v['advice']),
+        if ((v['followUp'] ?? '') != '')
+          Text('Follow-up · ${date(v['followUp'])}'),
+        _gap,
+        const Text(
+          'This PDF excludes the transcript, private notes and payments. It has a blank signature line for the doctor.',
+          style: _small,
+        ),
+        _gap,
+        if (error.isNotEmpty) errorBox(error),
+        if (busy) const LinearProgressIndicator(),
+        FilledButton.icon(
+          onPressed: busy ? null : () => open(false),
+          icon: const Icon(Icons.download_outlined, size: 18),
+          label: const Text('Download prescription PDF'),
+        ),
+        _gap,
+        OutlinedButton.icon(
+          onPressed: busy ? null : () => open(true),
+          icon: const Icon(Icons.share_outlined, size: 18),
+          label: const Text('Share on WhatsApp'),
+        ),
+        TextButton(
+          onPressed: busy ? null : () => Navigator.pop(context),
+          child: const Text('Done'),
+        ),
+      ],
+    );
+  }
+}
+
 class VisitCard extends StatefulWidget {
   const VisitCard({
     super.key,
@@ -117,54 +250,6 @@ class _VisitCardState extends State<VisitCard> {
     );
   }
 
-  Future<void> _document(bool summary) async {
-    final Json clinic = await api.get('profile');
-    if (!mounted) return;
-    final String name = (clinic['clinicName'] ?? '').isEmpty
-        ? 'Clinic'
-        : clinic['clinicName'];
-    final String logo = clinic['logo'] ?? '';
-    final id = patientID(p['number']);
-    final lines = [
-      '${summary ? "Consultation summary" : "Prescription"}   /   ${date(v['visitedOn'])}   /   v${v['version']}',
-      '# ${p['name']}',
-      '$id    ·    DOB ${date(p['dob'])}    ·    ${p['gender']}',
-      if (summary) ...[
-        '# Reason for visit',
-        v['complaint'].toString(),
-        for (final e in _items(v).entries) ...['# ${e.key}', e.value],
-      ] else ...[
-        '# Rx   /   Treatment and medicines',
-        v['treatment'].toString(),
-        if ((v['advice'] ?? '') != '') ...[
-          '# Advice and precautions',
-          v['advice'].toString(),
-        ],
-        if ((v['followUp'] ?? '') != '') ...[
-          '# Follow-up date',
-          date(v['followUp']),
-        ],
-        '',
-        'Doctor’s signature ___________________',
-      ],
-    ];
-    final pdf = await Native.makePdf(
-      name,
-      lines,
-      logo: logo.isEmpty ? null : base64Decode(logo.split(',').last),
-    );
-    if (!mounted) return;
-    if (summary) {
-      await Native.printPdf(pdf, 'Consultation summary · $id');
-    } else {
-      await Native.save(
-        pdf,
-        'Prescription-$id-${v['visitedOn']}-v${v['version']}.pdf',
-        'application/pdf',
-      );
-    }
-  }
-
   Future<void> _actions() async {
     final selected = await sheet<String>(
       context,
@@ -200,7 +285,8 @@ class _VisitCardState extends State<VisitCard> {
       widget.onDelete();
     }
     if (selected == 'Revision history') await _work(_versions);
-    if (selected == 'Print summary') await _work(() => _document(true));
+    if (selected == 'Print summary')
+      await _work(() => _visitDocument(context, p, v, summary: true));
   }
 
   @override
@@ -285,9 +371,21 @@ class _VisitCardState extends State<VisitCard> {
                         style: link,
                         onPressed: busy
                             ? null
-                            : () => _work(() => _document(false)),
+                            : () => _work(() => _visitDocument(context, p, v)),
                         icon: const Icon(Icons.description_outlined, size: 16),
                         label: const Text('Prescription PDF'),
+                      ),
+                    if (!archived && (v['treatment'] ?? '').trim().isNotEmpty)
+                      TextButton.icon(
+                        style: link,
+                        onPressed: busy
+                            ? null
+                            : () => _work(
+                                () =>
+                                    _visitDocument(context, p, v, share: true),
+                              ),
+                        icon: const Icon(Icons.share_outlined, size: 16),
+                        label: const Text('Share on WhatsApp'),
                       ),
                   ],
                 ),

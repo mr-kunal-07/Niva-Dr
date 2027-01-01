@@ -22,12 +22,18 @@ final class TinyASR implements AutoCloseable {
     private static boolean modelHindi;
     private static int users;
     private long session;
+    private final boolean conversation;
     private final StringBuilder committed = new StringBuilder();
     private String preview = "";
     private int frameSamples, audibleFrames;
     private long sum, squares;
 
     TinyASR(AssetManager assets, boolean hindi) {
+        this(assets, hindi, false);
+    }
+
+    TinyASR(AssetManager assets, boolean hindi, boolean conversation) {
+        this.conversation = conversation;
         if (model != 0 && modelHindi != hindi) {
             if (users != 0) throw new IllegalStateException("Speech model busy");
             releaseUnusedModel();
@@ -49,10 +55,15 @@ final class TinyASR implements AutoCloseable {
         }
     }
 
-    private static void append(StringBuilder text, JSONArray words) throws JSONException {
+    private void append(StringBuilder text, JSONArray words) throws JSONException {
         for (int i = 0; i < words.length(); i++) {
             JSONObject word = words.getJSONObject(i);
-            if (text.length() > 0 && !word.optBoolean("join")) text.append(' ');
+            if (text.length() > 0 && !word.optBoolean("join")) {
+                // Mark completed sentences without guessing which person spoke.
+                boolean boundary = conversation && i == 0 &&
+                        ".?!।".indexOf(text.charAt(text.length() - 1)) >= 0;
+                text.append(boundary ? '\n' : ' ');
+            }
             text.append(word.getString("text"));
         }
     }

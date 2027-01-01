@@ -31,7 +31,7 @@ public class MainActivity extends FlutterActivity {
     private LiveSpeech live;
     private MethodCall micRequest;
     private Result pending, permission;
-    private boolean reports;
+    private boolean reports, resumed, deferredMic, sharing;
     private File capture;
     private byte[] exportData, interrupted;
     private static final int PICK=4091, CAMERA=4092, EXPORT=4093, MIC=4094;
@@ -43,6 +43,7 @@ public class MainActivity extends FlutterActivity {
         // Keep patient screens out of Android’s recent-app previews.
         if((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)==0)
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        files.execute(() -> PrescriptionShare.clean(getApplicationContext()));
         File[] old=captures().listFiles();
         if(old!=null)for(File f:old)if(f.getName().startsWith("page_"))f.delete();
     }
@@ -150,8 +151,11 @@ public class MainActivity extends FlutterActivity {
                     background(r,()->Documents.render(getCacheDir(),c.argument("bytes"),c.argument("index")));break;
                 case "makePdf":background(r,()->Documents.make(c.argument("title"),c.argument("lines"),c.argument("logo")));break;
                 case "printPdf":Documents.print(this,c.argument("bytes"),c.argument("title"));r.success(null);break;
+                case "sharePrescription":
+                    sharePrescription(c, r);
+                    break;
                 case "start":case "liveStart":
-                    if(permission!=null||recorder.isRunning()||liveActive())r.error("busy","The microphone is busy.",null);
+                    if(!resumed||permission!=null||recorder.isRunning()||liveActive())r.error("busy","The microphone is busy.",null);
                     else if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
                         permission=r;micRequest=c;
                         requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},MIC);
@@ -180,6 +184,47 @@ public class MainActivity extends FlutterActivity {
             r.error("device","Action unavailable. Check the phone’s apps and permissions.",null);
         }
     }
+    private void sharePrescription(MethodCall c, Result r) {
+        if (!Boolean.TRUE.equals(c.argument("reviewed"))) {
+            r.error("review", "Review the prescription before sharing.", null);
+            return;
+        }
+        if (!resumed || sharing || pending != null || liveActive() || recorder.isRunning()) {
+            r.error("busy", "Finish the current action before sharing.", null);
+            return;
+        }
+        byte[] bytes = c.argument("bytes");
+        sharing = true;
+        files.execute(() -> {
+            try {
+                PrescriptionShare share = new PrescriptionShare(getApplicationContext(), bytes);
+                runOnUiThread(() -> {
+                    sharing = false;
+                    if (resumed && !isFinishing() && !isDestroyed()) {
+                        try {
+                            startActivity(share.intent);
+                            share.expire(this);
+                            r.success(null);
+                            return;
+                        } catch (RuntimeException ignored) {
+                            // The target app may have been removed during PDF generation.
+                        }
+                    }
+                    share.remove(this);
+                    r.error("share", "Could not open WhatsApp. Download the PDF instead.", null);
+                });
+            } catch (IOException | RuntimeException | OutOfMemoryError e) {
+                runOnUiThread(() -> {
+                    sharing = false;
+                    String message = e instanceof ActivityNotFoundException
+                            ? "WhatsApp is unavailable. Download the PDF instead."
+                            : "Could not prepare this PDF for sharing.";
+                    r.error("share", message, null);
+                });
+            }
+        });
+    }
+
     private boolean liveActive(){return live!=null&&live.active();}
     private void startMic(MethodCall c,Result r){
         interrupted=null;
@@ -187,7 +232,7 @@ public class MainActivity extends FlutterActivity {
         Number id=c.argument("id");
         String language=c.argument("language");
         if(id==null||(!"en-IN".equals(language)&&!"hi-IN".equals(language))){r.success(false);return;}
-        live=new LiveSpeech(this,bridge,id.longValue(),language,r);
+        live=new LiveSpeech(this,bridge,id.longValue(),language,r,Boolean.TRUE.equals(c.argument("conversation")));
         live.start();
     }
     private void cancelPermission(){
@@ -195,16 +240,29 @@ public class MainActivity extends FlutterActivity {
         if(micRequest!=null){
             micRequest=null;
             permission.error("cancelled","Recording cancelled.",null);
+            if(deferredMic){permission=null;deferredMic=false;}
         }
     }
     @Override public void onRequestPermissionsResult(int code,String[] perms,int[] grants){
         super.onRequestPermissionsResult(code,perms,grants);
         if(code!=MIC||permission==null)return;
+        if(micRequest==null){permission=null;return;}
+        if(grants.length==0||grants[0]!=PackageManager.PERMISSION_GRANTED){
+            Result r=permission;
+            permission=null;micRequest=null;
+            r.error("denied","Allow microphone access to dictate.",null);
+            return;
+        }
+        // The Android permission sheet can return while the host is paused.
+        deferredMic=true;
+        resumeMic();
+    }
+    private void resumeMic(){
+        if(!deferredMic||!resumed)return;
+        deferredMic=false;
         Result r=permission;permission=null;
         MethodCall c=micRequest;micRequest=null;
-        if(c==null)return;
-        if(grants.length>0&&grants[0]==PackageManager.PERMISSION_GRANTED)startMic(c,r);
-        else r.error("denied","Allow microphone access to dictate.",null);
+        startMic(c,r);
     }
     private static Map<String,Object> item(String name,String mime,byte[] bytes){
         Map<String,Object> f=new HashMap<>();f.put("name",name);f.put("mime",mime);f.put("bytes",bytes);return f;
@@ -286,6 +344,16 @@ public class MainActivity extends FlutterActivity {
         result.compress(png?Bitmap.CompressFormat.PNG:Bitmap.CompressFormat.JPEG,93,out);
         if(result!=src)src.recycle(); result.recycle();
         return out.toByteArray();
+    }
+    @Override protected void onResume(){
+        super.onResume();
+        resumed=true;
+        resumeMic();
+    }
+    @Override protected void onPause(){
+        resumed=false;
+        if(liveActive()&&live.conversation)live.stop();
+        super.onPause();
     }
     @Override protected void onStop(){
         cancelPermission();

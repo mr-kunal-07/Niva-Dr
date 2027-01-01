@@ -11,6 +11,7 @@ import 'package:image/image.dart' as img;
 import 'core.dart';
 
 part 'visit_history.dart';
+part 'visit_conversation.dart';
 part 'visit_reports.dart';
 part 'visit_scan.dart';
 part 'visit_voice.dart';
@@ -63,6 +64,8 @@ const _keys = [
   'followUp',
 ];
 
+typedef _SavedVisit = ({String reminder, Json? prescription});
+
 Future<void> openVisit(
   BuildContext context,
   Json patient,
@@ -70,16 +73,24 @@ Future<void> openVisit(
   Json? editing,
   void Function(String day)? onReminder,
 }) async {
-  final day = await Navigator.push<String>(
+  final result = await Navigator.push<_SavedVisit>(
     context,
-    MaterialPageRoute<String>(
+    MaterialPageRoute<_SavedVisit>(
       fullscreenDialog: true,
       builder: (_) => _Editor(patient, visits, editing),
     ),
   );
-  if (context.mounted && day != null) {
+  if (context.mounted && result != null) {
     toast(editing == null ? 'Visit recorded' : 'Visit corrected');
-    if (day.isNotEmpty) onReminder?.call(day);
+    if (result.prescription case final saved?) {
+      await sheet<void>(
+        context,
+        'Prescription ready',
+        _PrescriptionOptions(patient, saved),
+      );
+    }
+    if (context.mounted && result.reminder.isNotEmpty)
+      onReminder?.call(result.reminder);
   }
 }
 
@@ -108,6 +119,7 @@ class _EditorState extends State<_Editor> with WidgetsBindingObserver {
   Json? tools;
   String status = '', error = '', problem = '', toolError = '', language = 'en';
   bool liveSpeech = true;
+  bool reviewedConversation = false;
   int draftVersion = 0;
   Timer? timer;
   Future<void> tail = Future.value();
@@ -415,19 +427,42 @@ class _EditorState extends State<_Editor> with WidgetsBindingObserver {
         'draftVersion': draftVersion,
         'attachments': [for (final f in files) f.json()],
       };
-      if (visitId.isEmpty) {
-        await api.post('$base/visits', payload);
-      } else {
-        await api.put('$base/visits/$visitId', payload);
-      }
-      if (mounted)
-        Navigator.pop(
-          context,
-          offer && value('followUp').compareTo(today()) >= 0
+      final saved = visitId.isEmpty
+          ? await api.post('$base/visits', payload)
+          : await api.put('$base/visits/$visitId', payload);
+      if (mounted) {
+        final offerPdf =
+            reviewedConversation &&
+            saved is Json &&
+            saved['version'] is int &&
+            (saved['treatment'] as String? ?? '').trim().isNotEmpty;
+        Navigator.pop<_SavedVisit>(context, (
+          reminder: offer && value('followUp').compareTo(today()) >= 0
               ? value('followUp')
               : '',
-        );
+          prescription: offerPdf ? saved : null,
+        ));
+      }
     });
+  }
+
+  Future<void> conversation() async {
+    if (busy || picking || voice.pending) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    final approved = await Navigator.push<Map<String, String>>(
+      context,
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => _Conversation(widget.patient, language, {
+          for (final key in _clinical.keys) key: value(key),
+        }),
+      ),
+    );
+    if (!mounted || approved == null) return;
+    // Only explicitly reviewed visit fields enter autosave, never the transcript.
+    approved.forEach((key, text) => inputs[key]!.text = text);
+    reviewedConversation = true;
+    changed();
   }
 
   void append(Json fields) {
@@ -680,37 +715,6 @@ class _EditorState extends State<_Editor> with WidgetsBindingObserver {
       ),
     ],
   );
-  Widget _drop(
-    String selected,
-    Map<String, String> values,
-    ValueChanged<String>? onChanged,
-    String label,
-  ) => Semantics(
-    label: label,
-    child: DropdownButtonFormField<String>(
-      key: ValueKey(selected),
-      isExpanded: true,
-      initialValue: values.containsKey(selected) ? selected : null,
-      style: selectionText,
-      borderRadius: corners,
-      decoration: const InputDecoration(
-        contentPadding: EdgeInsets.symmetric(horizontal: 9, vertical: 10),
-      ),
-      items: [
-        for (final e in values.entries)
-          DropdownMenuItem(
-            value: e.key,
-            child: Text(e.value, maxLines: 1, overflow: TextOverflow.ellipsis),
-          ),
-      ],
-      onChanged: onChanged == null
-          ? null
-          : (s) {
-              if (s != null) onChanged(s);
-            },
-    ),
-  );
-
   Widget toolsPanel() {
     final previous = widget.visits
         .where(
@@ -999,6 +1003,17 @@ class _EditorState extends State<_Editor> with WidgetsBindingObserver {
           ],
           speechOptions(),
           _gap,
+          OutlinedButton.icon(
+            onPressed: voice.pending || busy || picking ? null : conversation,
+            icon: const Icon(Icons.record_voice_over_outlined, size: 18),
+            label: const Text('Record conversation'),
+          ),
+          if (reviewedConversation)
+            const Text(
+              'Reviewed fields applied. Save the visit to create the prescription PDF.',
+              style: _small,
+            ),
+          _gap,
           Row(
             key: _key('visit'),
             crossAxisAlignment: CrossAxisAlignment.end,
@@ -1215,7 +1230,7 @@ class _EditorState extends State<_Editor> with WidgetsBindingObserver {
     final keyboard = viewport.viewInsets.bottom > 0;
     final compact = keyboard && available < 320;
     final minimal = keyboard && available < 190;
-    return PopScope<String>(
+    return PopScope<_SavedVisit>(
       canPop: false,
       onPopInvokedWithResult: (popped, _) {
         if (!popped) close();
@@ -1312,3 +1327,34 @@ class _EditorState extends State<_Editor> with WidgetsBindingObserver {
     );
   }
 }
+
+Widget _drop(
+  String selected,
+  Map<String, String> values,
+  ValueChanged<String>? onChanged,
+  String label,
+) => Semantics(
+  label: label,
+  child: DropdownButtonFormField<String>(
+    key: ValueKey(selected),
+    isExpanded: true,
+    initialValue: values.containsKey(selected) ? selected : null,
+    style: selectionText,
+    borderRadius: corners,
+    decoration: const InputDecoration(
+      contentPadding: EdgeInsets.symmetric(horizontal: 9, vertical: 10),
+    ),
+    items: [
+      for (final e in values.entries)
+        DropdownMenuItem(
+          value: e.key,
+          child: Text(e.value, maxLines: 1, overflow: TextOverflow.ellipsis),
+        ),
+    ],
+    onChanged: onChanged == null
+        ? null
+        : (s) {
+            if (s != null) onChanged(s);
+          },
+  ),
+);

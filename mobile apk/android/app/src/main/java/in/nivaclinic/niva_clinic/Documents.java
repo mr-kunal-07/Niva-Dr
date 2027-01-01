@@ -55,7 +55,7 @@ final class Documents {
             for(String row:lines){
                 boolean heading=row.startsWith("# ");
                 String content=heading?row.substring(2):row;
-                paint.setColor(heading?0xff086859:0xff183631);
+                paint.setColor(heading?0xffb84408:0xff111827);
                 paint.setTypeface(heading?Typeface.DEFAULT_BOLD:Typeface.DEFAULT);
                 paint.setTextSize(heading?13:12);
                 y+=heading?9:2;
@@ -84,7 +84,7 @@ final class Documents {
         PdfDocument.Page page=doc.startPage(new PdfDocument.PageInfo.Builder(595,842,number).create());
         Canvas canvas=page.getCanvas();
         TextPaint p=new TextPaint(Paint.ANTI_ALIAS_FLAG);
-        p.setColor(0xff086859);p.setTypeface(Typeface.DEFAULT_BOLD);
+        p.setColor(0xffb84408);p.setTypeface(Typeface.DEFAULT_BOLD);
         StaticLayout name;
         int size=19;
         do {
@@ -96,7 +96,7 @@ final class Documents {
         name.draw(canvas);
         canvas.restore();
         canvas.drawLine(45,75,550,75,p);
-        p.setTextSize(10);p.setColor(0xff526b65);
+        p.setTextSize(10);p.setColor(0xff5b6474);
         canvas.drawText("Page "+number,508,819,p);
         return page;
     }

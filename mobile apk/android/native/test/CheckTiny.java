@@ -15,11 +15,14 @@ public final class CheckTiny {
         // The shell process has no application Context.
         Object cookie = AssetManager.class.getMethod("addAssetPath", String.class).invoke(assets, args[0]);
         if ((int) cookie == 0) throw new AssertionError("Cannot open APK assets");
+        short[] first = null;
         for (int i = 1; i < args.length; i++) {
             byte[] data = Files.readAllBytes(new File(args[i]).toPath());
             short[] pcm = new short[data.length / 2];
             ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(pcm);
             check(assets, args[i], pcm, false, true);
+            if (first == null) first = pcm;
+            else if (i == 2) consultation(assets, first, pcm);
         }
         // Language switches expose stale model handles or transcript leakage.
         check(assets, "silence", new short[32000], true, false);
@@ -31,6 +34,29 @@ public final class CheckTiny {
         TinyASR.releaseUnusedModel();
         assets.close();
         System.out.println("Native TinyASR checks passed");
+    }
+
+    // Simulate two separate turns on one microphone, well past the field
+    // recorder's time limit. Use only the non-sensitive en-IN speech fixtures.
+    private static void consultation(AssetManager assets, short[] first, short[] second)
+            throws Exception {
+        try (TinyASR engine = new TinyASR(assets, false, true)) {
+            push(engine, first);
+            String prior = push(engine, new short[31 * 16000]).trim();
+            if (prior.isEmpty()) throw new AssertionError("Lost first utterance");
+            push(engine, second);
+            String result = engine.finish();
+            if (!result.startsWith(prior + "\n") || result.length() <= prior.length() + 1)
+                throw new AssertionError("Missing or duplicated turn boundary");
+            System.out.println("Consultation retained two turns beyond 30s (" + result.length() + " chars)");
+        }
+    }
+
+    private static String push(TinyASR engine, short[] pcm) throws Exception {
+        String text = "";
+        for (int i = 0; i < pcm.length; i += 800)
+            text = engine.process(Arrays.copyOfRange(pcm, i, Math.min(i + 800, pcm.length)));
+        return text;
     }
 
     private static void check(AssetManager assets, String name, short[] pcm, boolean hindi, boolean speech)
