@@ -12,5 +12,6 @@
 !client/src/**
 !server/
 !server/*.go
+!server/whisper-cpu.patch
 !server/go.mod
 !server/go.sum

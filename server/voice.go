@@ -4,13 +4,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
+	"time"
 )
 
 var microphoneSlot = make(chan struct{}, 1)
@@ -37,6 +40,17 @@ func voiceWAV(pcm []byte) io.Reader {
 	return io.MultiReader(bytes.NewReader(header[:]), bytes.NewReader(pcm))
 }
 
+// Whisper normally encodes 30 seconds even for a single word. Its encoder
+// advances by 20 ms per position. Keep three seconds of headroom and a
+// conservative minimum for short phrases, rounding up to whole 64-frame
+// blocks. At the model limit keep the full window and all input samples.
+func voiceAudioContext(pcmBytes int) int {
+	const bytesPerFrame = voiceRate * 2 / 50
+	const padding = 3 * 50
+	frames := (pcmBytes + bytesPerFrame - 1) / bytesPerFrame
+	return min(1500, max(768, (frames+padding+63)/64*64))
+}
+
 func voiceCommand(ctx context.Context, platform, language string, pcm []byte) *exec.Cmd {
 	if platform == "linux" {
 		// Bundled whisper.cpp v1.8.2 and Silero. Each invocation is scoped
@@ -44,7 +58,8 @@ func voiceCommand(ctx context.Context, platform, language string, pcm []byte) *e
 		cmd := exec.CommandContext(ctx, "/opt/voice/whisper-cli",
 			"-m", "/opt/voice/tiny.bin", "-l", language,
 			"-t", "1", "-bs", "1", "-bo", "1", "-nf", "-np", "-nt",
-			"--vad", "-vm", "/opt/voice/silero.bin", "-vspd", "150", "-vsd", "600",
+			"-ac", strconv.Itoa(voiceAudioContext(len(pcm))),
+			"--vad", "-vm", "/opt/voice/silero.bin", "-vspd", "150", "-vsd", "600", "-vp", "200",
 			// With stdin, whisper.cpp disables the usual segment callback.
 			// Request plain text on stdout explicitly, without creating files.
 			"-otxt", "-of", "-", "-f", "-")
@@ -77,14 +92,19 @@ func transcribeRecording(w http.ResponseWriter, r *http.Request, run func(*exec.
 		return
 	}
 	// Leave room for media recorder padding beyond the 30-second UI timer.
+	started := time.Now()
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 32*voiceRate*2))
 	if err != nil || len(data) < 8000 || len(data)%2 != 0 {
 		problem(w, 400, "Record between one and 30 seconds of speech.")
 		return
 	}
+	received := time.Now()
 	cmd := voiceCommand(r.Context(), runtime.GOOS, lang, data)
 	cmd.Stderr = io.Discard
 	out, err := run(cmd)
+	// Expose durations only, without logging recordings or transcripts.
+	w.Header().Set("Server-Timing", fmt.Sprintf("upload;dur=%d, whisper;dur=%d",
+		received.Sub(started).Milliseconds(), time.Since(received).Milliseconds()))
 	if err != nil {
 		problem(w, 503, "Local transcription is unavailable. Type the entry or try again.")
 		return

@@ -1,0 +1,41 @@
+--- a/src/whisper.cpp
++++ b/src/whisper.cpp
+@@ -6618,4 +6618,5 @@
+     if (state->vad_context == nullptr) {
+         struct whisper_vad_context_params vad_ctx_params = whisper_vad_default_context_params();
++        vad_ctx_params.n_threads = params.n_threads;
+         struct whisper_vad_context * vctx = whisper_vad_init_from_file_with_params(params.vad_model_path, vad_ctx_params);
+         if (vctx == nullptr) {
+@@ -6807,2 +6808,10 @@
++    // Use the same validated window for language detection and transcription.
++    if (params.audio_ctx > whisper_n_audio_ctx(ctx)) {
++        WHISPER_LOG_ERROR("%s: audio_ctx is larger than the maximum allowed (%d > %d)\n", __func__, params.audio_ctx, whisper_n_audio_ctx(ctx));
++        return -5;
++    }
++    state->exp_n_audio_ctx = params.audio_ctx;
++
++    bool encoded_at_zero = false;
+     // auto-detect language if not specified
+     if (params.language == nullptr || strlen(params.language) == 0 || strcmp(params.language, "auto") == 0 || params.detect_language) {
+@@ -6816,2 +6825,3 @@
++        encoded_at_zero = true;
+         state->lang_id = lang_id;
+         params.language = whisper_lang_str(lang_id);
+@@ -6942,9 +6952,2 @@
+-    // overwrite audio_ctx, max allowed is hparams.n_audio_ctx
+-    if (params.audio_ctx > whisper_n_audio_ctx(ctx)) {
+-        WHISPER_LOG_ERROR("%s: audio_ctx is larger than the maximum allowed (%d > %d)\n", __func__, params.audio_ctx, whisper_n_audio_ctx(ctx));
+-        return -5;
+-    }
+-    state->exp_n_audio_ctx = params.audio_ctx;
+-
+     // these tokens determine the task that will be performed
+     std::vector<whisper_token> prompt_init = { whisper_token_sot(ctx), };
+@@ -7015,4 +7018,5 @@
+-        // encode audio features starting at offset seek
+-        if (!whisper_encode_internal(*ctx, *state, seek, params.n_threads, params.abort_callback, params.abort_callback_user_data)) {
++        // Detection already encoded this request's first window into kv_cross.
++        if (!(encoded_at_zero && seek == 0) &&
++            !whisper_encode_internal(*ctx, *state, seek, params.n_threads, params.abort_callback, params.abort_callback_user_data)) {
+             WHISPER_LOG_ERROR("%s: failed to encode\n", __func__);
+             return -6;

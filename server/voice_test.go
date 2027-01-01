@@ -12,12 +12,31 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestVoiceAudioContext(t *testing.T) {
+	for _, tc := range []struct{ bytes, want int }{
+		{8000, 768},
+		{32000, 768},
+		{618 * 640, 768}, // 12.36 seconds plus three seconds of padding
+		{618*640 + 2, 832},
+		{15 * 32000, 960},
+		{20 * 32000, 1152},
+		{27 * 32000, 1500},
+		{30 * 32000, 1500},
+		{32 * 32000, 1500},
+	} {
+		if got := voiceAudioContext(tc.bytes); got != tc.want {
+			t.Errorf("context for %d bytes = %d, want %d", tc.bytes, got, tc.want)
+		}
+	}
+}
 
 func TestVoiceCommands(t *testing.T) {
 	t.Setenv("USERPROFILE", "test profile")
@@ -26,8 +45,8 @@ func TestVoiceCommands(t *testing.T) {
 		t.Run(lang, func(t *testing.T) {
 			linux := voiceCommand(t.Context(), "linux", lang, pcm)
 			want := []string{"/opt/voice/whisper-cli", "-m", "/opt/voice/tiny.bin", "-l", lang,
-				"-t", "1", "-bs", "1", "-bo", "1", "-nf", "-np", "-nt",
-				"--vad", "-vm", "/opt/voice/silero.bin", "-vspd", "150", "-vsd", "600", "-otxt", "-of", "-", "-f", "-"}
+				"-t", "1", "-bs", "1", "-bo", "1", "-nf", "-np", "-nt", "-ac", "768",
+				"--vad", "-vm", "/opt/voice/silero.bin", "-vspd", "150", "-vsd", "600", "-vp", "200", "-otxt", "-of", "-", "-f", "-"}
 			if linux.Path != want[0] || !slices.Equal(linux.Args, want) || !slices.Equal(linux.Env, []string{"LC_ALL=C.UTF-8"}) {
 				t.Fatal("expected bundled CPU-only transcription from stdin with speech detection")
 			}
@@ -62,6 +81,7 @@ func voiceRequest(lang, mime string, n int) *http.Request {
 
 func TestVoiceEndpoint(t *testing.T) {
 	const mime = "application/octet-stream"
+	timings := regexp.MustCompile(`^upload;dur=[0-9]+, whisper;dur=[0-9]+$`)
 	for _, tc := range []struct {
 		name, lang, contentType string
 		size, status            int
@@ -94,6 +114,10 @@ func TestVoiceEndpoint(t *testing.T) {
 			})
 			if res.Code != tc.status || calls > 1 || (calls == 0) != (tc.status == 400) {
 				t.Fatalf("got HTTP %d, called worker %d times", res.Code, calls)
+			}
+			timing := res.Header().Get("Server-Timing")
+			if (calls == 0 && timing != "") || (calls == 1 && !timings.MatchString(timing)) {
+				t.Errorf("unexpected timing header %q", timing)
 			}
 			var response map[string]string
 			if err := json.Unmarshal(res.Body.Bytes(), &response); err != nil || len(response) != 1 ||
@@ -166,8 +190,11 @@ func TestVoiceBundled(t *testing.T) {
 			if err := json.Unmarshal(res.Body.Bytes(), &result); err != nil {
 				t.Fatal(err)
 			}
-			if tc.status == http.StatusOK && !strings.Contains(strings.ToLower(result["text"]), "country") {
-				t.Fatal("the known spoken word was missing from the transcript")
+			if tc.status == http.StatusOK {
+				text := strings.ToLower(result["text"])
+				if !strings.Contains(text, "americans") || !strings.Contains(text, "for your country") || len(text) > 250 {
+					t.Fatal("expected the beginning and end of the speech without excessive repetition")
+				}
 			}
 		})
 	}

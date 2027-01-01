@@ -8,11 +8,14 @@ RUN npm run build
 
 # Run speech recognition inside the service. No recordings go to a model API.
 FROM debian:bookworm-slim AS voice
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates build-essential cmake curl
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates build-essential cmake curl patch
 WORKDIR /build
+# Match the VAD thread count to -t and reuse the first encoder pass in auto mode.
+COPY server/whisper-cpu.patch /tmp/whisper-cpu.patch
 RUN curl -fLsS --retry 3 https://codeload.github.com/ggml-org/whisper.cpp/tar.gz/4979e04f5dcaccb36057e059bbaed8a2f5288315 -o whisper.tgz \
     && echo "ec8e33f4c838ed459ad0a23da255c0262f150a6f54839a17e504ddf1495305d5  whisper.tgz" | sha256sum -c - \
     && tar -xzf whisper.tgz --strip-components=1 \
+    && patch --batch --fuzz=0 -p1 < /tmp/whisper-cpu.patch \
     && cmake -S . -B out -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_EXAMPLES=ON \
     && cmake --build out --target whisper-cli --parallel 2 \
     && mkdir -p /opt/voice && cp out/bin/whisper-cli LICENSE /opt/voice/
