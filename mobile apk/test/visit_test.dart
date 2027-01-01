@@ -50,6 +50,10 @@ class _Clinic extends Api {
   ];
   final requests = <String>[];
   bool available = true;
+  bool gemini = false;
+  Json? reportConfig, reportResponse;
+  Completer<void>? waitForReport;
+  bool failedReport = false;
   final conversations = <Json>[];
   Json? saved;
   Json? savedTemplate;
@@ -60,8 +64,14 @@ class _Clinic extends Api {
   final clips = <Uint8List>[];
   @override
   Future<dynamic> get(String path) async {
-    if (path == 'consultation-assistant')
-      return {'enabled': available, 'provider': 'Niva clinic server'};
+    if (path == 'consultation-assistant') {
+      return reportConfig ??
+          {
+            'enabled': available,
+            'provider': gemini ? 'Gemini' : 'Niva clinic server',
+            if (gemini) 'external': true,
+          };
+    }
     if (path == 'patients/p/draft') return draft;
     if (path == 'consultation-tools') {
       return {
@@ -107,13 +117,17 @@ class _Clinic extends Api {
     requests.add(path);
     if (path == 'consultation-assistant') {
       conversations.add(data as Json);
-      return {
-        'complaint': 'Synthetic concern',
-        'notes': 'Private observation',
-        'advice': 'Confirmed advice',
-        'medicines': ['Test medicine'],
-        'warnings': ['Check the instruction'],
-      };
+      await waitForReport?.future;
+      if (failedReport) throw ApiError('Unavailable', 503);
+      return reportResponse ??
+          {
+            if (gemini) 'provider': 'Gemini',
+            'complaint': 'Synthetic concern',
+            'notes': 'Private observation',
+            'advice': 'Confirmed advice',
+            'medicines': ['Test medicine'],
+            'warnings': ['Check the instruction'],
+          };
     } else if (path == 'consultation-tools') {
       savedTemplate = data as Json;
     } else if (path == 'patients/p/visits') {
@@ -310,6 +324,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() {
     clinic = _Clinic();
+    clinic.profile = {'clinicName': 'Demo clinic'};
     api = clinic;
     _calls.clear();
     _liveAvailable = false;
@@ -769,12 +784,19 @@ void main() {
         _field('Record, type or paste the conversation'),
         reviewed,
       );
-      await _tap(t, 'Format conversation');
+      expect(find.byKey(const ValueKey('gemini-consent')), findsNothing);
+      await _tap(t, 'Generate report');
       expect(clinic.conversations.single, {
         'transcript': reviewed,
         'consent': true,
       });
-      expect(find.text('Review prescription'), findsOneWidget);
+      expect(find.text('Consultation report'), findsOneWidget);
+      expect(find.text('Draft from Niva clinic server'), findsOneWidget);
+      expect(find.text('Demo clinic'), findsOneWidget);
+      expect(find.textContaining(date(today())), findsOneWidget);
+      await _tap(t, 'Compare with transcript');
+      expect(find.text(reviewed), findsOneWidget);
+      await _tap(t, 'Compare with transcript');
       expect(find.textContaining('Check the instruction'), findsOneWidget);
       expect(clinic.drafts, isEmpty);
       final apply = find.widgetWithText(FilledButton, 'Apply reviewed fields');
@@ -798,8 +820,36 @@ void main() {
       expect(jsonEncode(draft), isNot(contains('Check the instruction')));
       expect(clinic.saved, isNull);
       await _tap(t, 'Save visit');
-      expect(find.text('Prescription ready'), findsOneWidget);
+      expect(find.text('Consultation report ready'), findsOneWidget);
       expect(clinic.saved!['advice'], 'Confirmed advice');
+      await _tap(t, 'Download visit report PDF');
+      expect(_calls.last.method, 'save');
+      expect(_calls.last.arguments['name'], startsWith('Visit-report-'));
+      final report = _calls.lastWhere((c) => c.method == 'makePdf').arguments;
+      expect(report['title'], 'Demo clinic');
+      final lines = (report['lines'] as List).join(' ');
+      for (final item in [
+        'Consultation report',
+        date(today()),
+        'Synthetic Patient',
+        'NV-1042',
+        'Synthetic concern',
+        'Checked medicine',
+        'Confirmed advice',
+        'Doctor’s signature',
+      ]) {
+        expect(lines, contains(item));
+      }
+      expect(
+        lines,
+        isNot(
+          matches(
+            RegExp(
+              'Private observation|private speech|Payment|Test medicine|Check the instruction',
+            ),
+          ),
+        ),
+      );
       await _tap(t, 'Download prescription PDF');
       expect(_calls.last.method, 'save');
       final pdf =
@@ -807,6 +857,7 @@ void main() {
               as List;
       expect(pdf, contains('Checked medicine'));
       expect(pdf, contains('Confirmed advice'));
+      expect(pdf, isNot(contains('Synthetic concern')));
       expect(pdf, isNot(contains('Private observation')));
       expect(pdf.join(), isNot(contains('private speech')));
       Future<void> share() async {
@@ -827,6 +878,159 @@ void main() {
       expect(_calls.last.method, 'sharePrescription');
       expect(_calls.last.arguments['reviewed'], isTrue);
       expect(_calls.last.arguments['bytes'], isA<Uint8List>());
+      await _tap(t, 'Done');
+    },
+  );
+
+  testWidgets('Gemini receives only the reviewed text after specific consent', (
+    t,
+  ) async {
+    clinic.gemini = true;
+    await _show(t, width: 320);
+    await _tap(t, 'Record conversation');
+    final source = _field('Record, type or paste the conversation');
+    final consent = find.byKey(const ValueKey('gemini-consent'));
+    final generate = find.byKey(const ValueKey('generate-report'));
+    bool canGenerate() => t.widget<FilledButton>(generate).onPressed != null;
+    expect(canGenerate(), isFalse);
+    await _type(t, source, '🩺' * 16001);
+    expect(find.textContaining('Shorten the transcript'), findsOneWidget);
+    expect(t.widget<CheckboxListTile>(consent).onChanged, isNull);
+    await _type(t, source, 'Pending review');
+    expect(canGenerate(), isFalse);
+    await _press(t, consent);
+    expect(canGenerate(), isTrue);
+    const reviewed = 'Patient: Headache.\nDoctor: Confirmed advice.';
+    await _type(t, source, reviewed);
+    expect(canGenerate(), isFalse);
+    expect(clinic.conversations, isEmpty);
+    await _press(t, consent);
+    clinic.waitForReport = Completer<void>();
+    await t.ensureVisible(generate);
+    await t.pump();
+    await t.tap(generate);
+    await t.pump();
+    expect(find.text('Generating report…'), findsOneWidget);
+    expect(canGenerate(), isFalse);
+    expect(t.widget<TextField>(source).readOnly, isTrue);
+    expect(clinic.conversations.single, {
+      'transcript': reviewed,
+      'consent': true,
+      'geminiConsent': true,
+    });
+    clinic.waitForReport!.complete();
+    await t.pumpAndSettle();
+    expect(find.text('Draft from Google Gemini'), findsOneWidget);
+    expect(find.text('Test medicine'), findsOneWidget);
+    expect(clinic.drafts, isEmpty);
+    expect(clinic.saved, isNull);
+    expect(clinic.audio, isEmpty);
+    await _tap(t, 'Back to transcript');
+    expect(canGenerate(), isFalse);
+    expect(find.text(reviewed), findsOneWidget);
+    expect(clinic.conversations.length, 1);
+  });
+
+  testWidgets(
+    'Failed or mismatched provider keeps transcript without switching providers',
+    (t) async {
+      clinic.gemini = true;
+      clinic.failedReport = true;
+      await _show(t);
+      await _tap(t, 'Record conversation');
+      await _type(
+        t,
+        _field('Record, type or paste the conversation'),
+        'Retain words',
+      );
+      final consent = find.byKey(const ValueKey('gemini-consent'));
+      await _press(t, consent);
+      await _tap(t, 'Generate report');
+      expect(find.textContaining('Could not generate'), findsOneWidget);
+      expect(find.text('Retain words'), findsOneWidget);
+      expect(t.widget<CheckboxListTile>(consent).value, isFalse);
+      expect(clinic.conversations.length, 1);
+      clinic.failedReport = false;
+      clinic.reportResponse = {
+        'provider': 'Niva clinic server',
+        'complaint': 'Wrong output',
+        'medicines': [],
+        'advice': '',
+        'notes': '',
+        'warnings': [],
+      };
+      await _press(t, consent);
+      await _tap(t, 'Generate report');
+      expect(find.text('Wrong output'), findsNothing);
+      expect(find.text('Retain words'), findsOneWidget);
+      expect(clinic.conversations.length, 2);
+      clinic.reportResponse!.remove('provider');
+      await _press(t, consent);
+      await _tap(t, 'Generate report');
+      expect(find.text('Wrong output'), findsNothing);
+      expect(find.text('Retain words'), findsOneWidget);
+      await _tap(t, 'Fill template manually');
+      expect(find.text('Manual draft'), findsOneWidget);
+      expect(clinic.drafts, isEmpty);
+      expect(clinic.conversations.length, 3);
+    },
+  );
+
+  testWidgets('Unknown report services cannot receive a transcript', (t) async {
+    clinic.reportConfig = {
+      'enabled': true,
+      'provider': 'Another service',
+      'external': false,
+    };
+    await _show(t);
+    await _tap(t, 'Record conversation');
+    await _type(
+      t,
+      _field('Record, type or paste the conversation'),
+      'Keep my transcript',
+    );
+    expect(find.text('Generate report'), findsNothing);
+    clinic.reportConfig = {'enabled': true, 'provider': 'Gemini'};
+    await _tap(t, 'Check again');
+    expect(find.text('Generate report'), findsNothing);
+    clinic.reportConfig = {
+      'enabled': true,
+      'provider': 'Niva clinic server',
+      'external': false,
+    };
+    await _tap(t, 'Check again');
+    expect(find.text('Generate report'), findsOneWidget);
+    expect(clinic.conversations, isEmpty);
+    expect(find.text('Keep my transcript'), findsOneWidget);
+  });
+
+  testWidgets(
+    'Consultation without treatment offers report only, never a blank prescription',
+    (t) async {
+      await _show(t, width: 320);
+      await _tap(t, 'Record conversation');
+      await _type(
+        t,
+        _field('Record, type or paste the conversation'),
+        'Private transcript',
+      );
+      await _tap(t, 'Fill template manually');
+      await _type(
+        t,
+        find.byKey(const ValueKey('review-complaint')),
+        'Follow-up',
+      );
+      await _press(t, find.byType(Checkbox));
+      await _tap(t, 'Apply reviewed fields');
+      await _tap(t, 'Save visit');
+      expect(find.text('Share on WhatsApp'), findsNothing);
+      expect(find.text('Download prescription PDF'), findsNothing);
+      await _tap(t, 'Download visit report PDF');
+      final report = _calls.lastWhere((c) => c.method == 'makePdf').arguments;
+      expect(report['lines'], contains('Follow-up'));
+      expect(report['lines'], isNot(contains('Private transcript')));
+      expect(report['lines'], isNot(contains('# Treatment and medicines')));
+      expect(clinic.conversations, isEmpty);
       await _tap(t, 'Done');
     },
   );
@@ -893,7 +1097,7 @@ void main() {
       await _type(t, source, 'a' * 32001);
       expect(find.textContaining('Shorten the transcript'), findsOneWidget);
       await _type(t, source, 'Doctor confirmed directions');
-      expect(find.text('Format conversation'), findsNothing);
+      expect(find.text('Generate report'), findsNothing);
       await _tap(t, 'Fill template manually');
       expect(find.text('Keep this'), findsOneWidget);
       await _type(
@@ -940,6 +1144,26 @@ void main() {
     await _tap(t, 'Print summary');
     expect(_calls.last.method, 'printPdf');
     expect(_calls[2].arguments['lines'], contains('Private test note'));
+    await _tap(t, 'Download visit report PDF');
+    expect(_calls.last.method, 'save');
+    final report = _calls.lastWhere((c) => c.method == 'makePdf').arguments;
+    final lines = (report['lines'] as List).join(' ');
+    for (final item in [
+      'Routine review',
+      'Previous treatment',
+      'Previous advice',
+      date(today(2)),
+    ]) {
+      expect(lines, contains(item));
+    }
+    expect(
+      lines,
+      isNot(
+        matches(
+          RegExp('450|300|UPI|Private test note|Existing finding|Lab report'),
+        ),
+      ),
+    );
     await _press(t, find.byTooltip('More visit actions'));
     await _tap(t, 'Revision history');
     expect(find.textContaining('Older reason'), findsOneWidget);

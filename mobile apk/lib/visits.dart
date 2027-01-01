@@ -64,7 +64,7 @@ const _keys = [
   'followUp',
 ];
 
-typedef _SavedVisit = ({String reminder, Json? prescription});
+typedef _SavedVisit = ({String reminder, Json? documents});
 
 Future<void> openVisit(
   BuildContext context,
@@ -82,11 +82,11 @@ Future<void> openVisit(
   );
   if (context.mounted && result != null) {
     toast(editing == null ? 'Visit recorded' : 'Visit corrected');
-    if (result.prescription case final saved?) {
+    if (result.documents case final saved?) {
       await sheet<void>(
         context,
-        'Prescription ready',
-        _PrescriptionOptions(patient, saved),
+        'Consultation report ready',
+        _DocumentOptions(patient, saved),
       );
     }
     if (context.mounted && result.reminder.isNotEmpty)
@@ -432,15 +432,12 @@ class _EditorState extends State<_Editor> with WidgetsBindingObserver {
           : await api.put('$base/visits/$visitId', payload);
       if (mounted) {
         final offerPdf =
-            reviewedConversation &&
-            saved is Json &&
-            saved['version'] is int &&
-            (saved['treatment'] as String? ?? '').trim().isNotEmpty;
+            reviewedConversation && saved is Json && saved['version'] is int;
         Navigator.pop<_SavedVisit>(context, (
           reminder: offer && value('followUp').compareTo(today()) >= 0
               ? value('followUp')
               : '',
-          prescription: offerPdf ? saved : null,
+          documents: offerPdf ? saved : null,
         ));
       }
     });
@@ -453,9 +450,13 @@ class _EditorState extends State<_Editor> with WidgetsBindingObserver {
       context,
       MaterialPageRoute(
         fullscreenDialog: true,
-        builder: (_) => _Conversation(widget.patient, language, {
-          for (final key in _clinical.keys) key: value(key),
-        }),
+        builder: (_) => _Conversation(
+          widget.patient,
+          language,
+          {for (final key in _clinical.keys) key: value(key)},
+          value('visitedOn'),
+          value('followUp'),
+        ),
       ),
     );
     if (!mounted || approved == null) return;
@@ -1010,7 +1011,7 @@ class _EditorState extends State<_Editor> with WidgetsBindingObserver {
           ),
           if (reviewedConversation)
             const Text(
-              'Reviewed fields applied. Save the visit to create the prescription PDF.',
+              'Reviewed fields applied. Save the visit to download the report.',
               style: _small,
             ),
           _gap,

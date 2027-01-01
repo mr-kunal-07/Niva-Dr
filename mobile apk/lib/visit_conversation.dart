@@ -2,15 +2,39 @@ part of 'visits.dart';
 
 // This transcript stays separate from the four visit fields and their autosave.
 class _Conversation extends StatefulWidget {
-  const _Conversation(this.patient, this.language, this.original);
+  const _Conversation(
+    this.patient,
+    this.language,
+    this.original,
+    this.visitedOn,
+    this.followUp,
+  );
   final Json patient;
-  final String language;
+  final String language, visitedOn, followUp;
   final Map<String, String> original;
   @override
   State<_Conversation> createState() => _ConversationState();
 }
 
 enum _Stage { idle, opening, recording, stopping, formatting }
+
+enum _ReportSource {
+  clinic('Niva clinic server'),
+  gemini('Gemini');
+
+  const _ReportSource(this.label);
+  final String label;
+
+  static _ReportSource? parse(Json settings) {
+    if (settings['enabled'] != true) return null;
+    // Older clinic servers only format locally and have no external flag.
+    return switch ((settings['provider'], settings['external'])) {
+      ('Niva clinic server', false || null) => clinic,
+      ('Gemini', true) => gemini,
+      _ => null,
+    };
+  }
+}
 
 class _ConversationState extends State<_Conversation>
     with WidgetsBindingObserver {
@@ -22,7 +46,11 @@ class _ConversationState extends State<_Conversation>
   int? session;
   late String language = widget.language == 'hi' ? 'hi' : 'en';
   String prefix = '', error = '';
-  bool? available;
+  bool checking = true;
+  _ReportSource? source;
+  String? approvedTranscript;
+  bool get external => source == _ReportSource.gemini;
+  bool get authorised => !external || approvedTranscript == transcript.text;
   _Stage stage = _Stage.idle;
   bool get idle => stage == _Stage.idle;
   bool get active => stage == _Stage.recording;
@@ -36,12 +64,18 @@ class _ConversationState extends State<_Conversation>
   }
 
   Future<void> check() async {
-    setState(() => available = null);
+    setState(() {
+      checking = true;
+      source = null;
+      approvedTranscript = null;
+    });
     try {
       final Json settings = await api.get('consultation-assistant');
-      if (mounted) setState(() => available = settings['enabled'] == true);
+      if (mounted) source = _ReportSource.parse(settings);
     } catch (_) {
-      if (mounted) setState(() => available = false);
+      // The manual editor always works without a configured service.
+    } finally {
+      if (mounted) setState(() => checking = false);
     }
   }
 
@@ -97,7 +131,7 @@ class _ConversationState extends State<_Conversation>
   }
 
   Future<void> start() async {
-    if (!idle || text.runes.length >= _maxText) return;
+    if (!idle || transcript.text.length >= _maxText) return;
     FocusManager.instance.primaryFocus?.unfocus();
     if (!await confirm(
           context,
@@ -113,6 +147,7 @@ class _ConversationState extends State<_Conversation>
     prefix = text;
     setState(() {
       error = '';
+      approvedTranscript = null;
       stage = _Stage.opening;
     });
     timeout(id);
@@ -174,8 +209,7 @@ class _ConversationState extends State<_Conversation>
             selection: TextSelection.collapsed(offset: value.length),
           );
           setState(() {});
-          if (active && type == 'partial' && value.runes.length >= _maxText)
-            stop();
+          if (active && type == 'partial' && value.length >= _maxText) stop();
         }
         if (type == 'final')
           finish(
@@ -240,21 +274,33 @@ class _ConversationState extends State<_Conversation>
     if (mounted) Navigator.pop(context);
   }
 
-  Future<void> review({required bool format}) async {
-    if (!idle || text.isEmpty || text.runes.length > _maxText) return;
+  Future<void> review({required bool generate}) async {
+    final originalText = text;
+    if (!idle || originalText.isEmpty || transcript.text.length > _maxText)
+      return;
     FocusManager.instance.primaryFocus?.unfocus();
     Json? result;
-    if (format) {
+    final provider = generate ? source : null;
+    if (generate) {
+      if (provider == null || !authorised || checking) return;
       setState(() {
         error = '';
+        approvedTranscript = null;
         stage = _Stage.formatting;
       });
       try {
         final Json response = await api.post('consultation-assistant', {
           'consent': true,
-          'transcript': text,
+          'transcript': originalText,
+          if (provider == _ReportSource.gemini) 'geminiConsent': true,
         });
         if (!mounted) return;
+        // Only legacy clinic results can omit provider information.
+        if (originalText != text ||
+            (response['provider'] ?? _ReportSource.clinic.label) !=
+                provider.label) {
+          throw const FormatException('Report source changed');
+        }
         if (![
               'complaint',
               'advice',
@@ -268,12 +314,17 @@ class _ConversationState extends State<_Conversation>
           throw const FormatException('Invalid template');
         }
         result = response;
-      } catch (_) {
-        if (mounted)
-          setState(
-            () => error =
-                'Could not format this conversation. Retry or fill the template manually.',
-          );
+      } catch (e) {
+        if (!mounted) return;
+        setState(() {
+          error = e is ApiError && e.status == 409
+              ? 'The report service changed. Check the provider and permissions before trying again.'
+              : 'Could not generate the report with ${provider.label}. Check the transcript and try again or fill the template manually.';
+        });
+        if (e is FormatException ||
+            (e is ApiError && const [400, 403, 409, 412].contains(e.status))) {
+          unawaited(check());
+        }
         return;
       } finally {
         if (mounted) setState(() => stage = _Stage.idle);
@@ -283,8 +334,15 @@ class _ConversationState extends State<_Conversation>
     final approved = await Navigator.push<Map<String, String>>(
       context,
       MaterialPageRoute(
-        builder: (_) =>
-            _ReviewTemplate(widget.patient, widget.original, text, result),
+        builder: (_) => _ReviewTemplate(
+          widget.patient,
+          widget.original,
+          originalText,
+          result,
+          widget.visitedOn,
+          widget.followUp,
+          provider,
+        ),
       ),
     );
     if (mounted && approved != null) Navigator.pop(context, approved);
@@ -295,8 +353,8 @@ class _ConversationState extends State<_Conversation>
     final seconds = watch.elapsed.inSeconds;
     final clock =
         '${(seconds ~/ 60).toString().padLeft(2, '0')}:${(seconds % 60).toString().padLeft(2, '0')}';
-    final count = text.runes.length;
-    final canReview = idle && count > 0 && count <= _maxText;
+    final count = transcript.text.length;
+    final canReview = idle && text.isNotEmpty && count <= _maxText;
     return PopScope<Map<String, String>>(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -387,7 +445,10 @@ class _ConversationState extends State<_Conversation>
                         autocorrect: false,
                         minLines: 5,
                         maxLines: 9,
-                        onChanged: (_) => setState(() => error = ''),
+                        onChanged: (_) => setState(() {
+                          error = '';
+                          approvedTranscript = null;
+                        }),
                         decoration: const InputDecoration(
                           hintText: 'Record, type or paste the conversation',
                           hintMaxLines: 2,
@@ -403,26 +464,46 @@ class _ConversationState extends State<_Conversation>
                         ),
                       ),
                       _gap,
-                      if (available == true) ...[
-                        const Text(
-                          'Format sends the reviewed transcript to your Niva clinic server. Audio stays on this phone.',
-                          style: _small,
-                        ),
+                      if (source != null) ...[
+                        if (external)
+                          CheckboxListTile(
+                            key: const ValueKey('gemini-consent'),
+                            contentPadding: EdgeInsets.zero,
+                            controlAffinity: ListTileControlAffinity.leading,
+                            value: authorised,
+                            onChanged: canReview
+                                ? (v) => setState(() {
+                                    approvedTranscript = v == true
+                                        ? transcript.text
+                                        : null;
+                                  })
+                                : null,
+                            title: const Text(
+                              'The patient agrees to send this full transcript through Niva to Google Gemini. Audio stays on this phone.',
+                              style: _label,
+                            ),
+                          )
+                        else
+                          const Text(
+                            'The Niva clinic server organises the transcript using rules. Audio stays on this phone.',
+                            style: _small,
+                          ),
                         _gap,
                         FilledButton.icon(
-                          onPressed: canReview
-                              ? () => review(format: true)
+                          key: const ValueKey('generate-report'),
+                          onPressed: canReview && authorised
+                              ? () => review(generate: true)
                               : null,
                           icon: const Icon(Icons.article_outlined, size: 18),
                           label: Text(
                             stage == _Stage.formatting
-                                ? 'Formatting…'
-                                : 'Format conversation',
+                                ? 'Generating report…'
+                                : 'Generate report',
                           ),
                         ),
-                      ] else if (available == false) ...[
+                      ] else if (!checking) ...[
                         const Text(
-                          'Clinic formatting is unavailable. You can still fill the template on this phone.',
+                          'Report generation is unavailable. You can still fill the template on this phone.',
                           style: _small,
                         ),
                         TextButton(
@@ -431,12 +512,12 @@ class _ConversationState extends State<_Conversation>
                         ),
                       ] else
                         const Text(
-                          'Checking clinic formatting…',
+                          'Checking report availability…',
                           style: _small,
                         ),
                       TextButton(
                         onPressed: canReview
-                            ? () => review(format: false)
+                            ? () => review(generate: false)
                             : null,
                         child: const Text('Fill template manually'),
                       ),
@@ -453,10 +534,19 @@ class _ConversationState extends State<_Conversation>
 }
 
 class _ReviewTemplate extends StatefulWidget {
-  const _ReviewTemplate(this.patient, this.original, this.source, this.result);
+  const _ReviewTemplate(
+    this.patient,
+    this.original,
+    this.source,
+    this.result,
+    this.visitedOn,
+    this.followUp,
+    this.provider,
+  );
   final Json patient;
   final Map<String, String> original;
-  final String source;
+  final String source, visitedOn, followUp;
+  final _ReportSource? provider;
   final Json? result;
   @override
   State<_ReviewTemplate> createState() => _ReviewTemplateState();
@@ -559,19 +649,35 @@ class _ReviewTemplateState extends State<_ReviewTemplate> {
     final entries = fields.map((key, ctrl) => MapEntry(key, ctrl.text.trim()));
     if (entries.values.every((v) => v.isEmpty)) {
       setState(() => error = 'Enter the visit details before applying.');
-    } else if (entries.values.any((v) => v.runes.length > 4000)) {
+    } else if (entries.values.any((v) => v.length > 4000)) {
       setState(() => error = 'Shorten each field to 4,000 characters or less.');
     } else {
       Navigator.pop(context, entries);
     }
   }
 
-  Widget field(String key) {
-    final ctrl = fields[key]!, count = fields[key]!.text.runes.length;
+  Widget field(int index, String key) {
+    final ctrl = fields[key]!, count = fields[key]!.text.length;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        fieldLabel(_clinical[key]!),
+        Row(
+          children: [
+            Text(
+              '0$index',
+              style: _small.copyWith(
+                fontWeight: FontWeight.w700,
+                color: accent,
+              ),
+            ),
+            _space,
+            Expanded(
+              child: fieldLabel(
+                key == 'notes' ? 'Clinical notes · private' : _clinical[key]!,
+              ),
+            ),
+          ],
+        ),
         const SizedBox(height: 4),
         TextField(
           key: ValueKey('review-$key'),
@@ -602,6 +708,13 @@ class _ReviewTemplateState extends State<_ReviewTemplate> {
   Widget build(BuildContext context) {
     final warnings = List<String>.from(widget.result?['warnings'] ?? []);
     final p = widget.patient;
+    final name = (api.profile['clinicName'] as String? ?? '').trim();
+    final source = switch (widget.provider) {
+      _ReportSource.gemini => 'Draft from Google Gemini',
+      _ReportSource.clinic => 'Draft from Niva clinic server',
+      null => 'Manual draft',
+    };
+    const keys = ['complaint', 'treatment', 'advice', 'notes'];
     return PopScope<Map<String, String>>(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -612,7 +725,7 @@ class _ReviewTemplateState extends State<_ReviewTemplate> {
         body: SafeArea(
           child: Column(
             children: [
-              _heading('Review prescription', close),
+              _heading('Consultation report', close),
               const Divider(height: 1),
               Expanded(
                 child: SingleChildScrollView(
@@ -622,15 +735,58 @@ class _ReviewTemplateState extends State<_ReviewTemplate> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Text(
-                        '${p['name']} · ${patientID(p['number'])}',
-                        style: _label,
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: const BoxDecoration(
+                          color: accentTint,
+                          borderRadius: corners,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              name.isEmpty ? 'Clinic' : name,
+                              style: _label.copyWith(color: accent),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(p['name'], style: _title),
+                            Text(
+                              '${patientID(p['number'])}   ·   Visit ${date(widget.visitedOn)}',
+                              style: _small,
+                            ),
+                            if (widget.followUp.isNotEmpty)
+                              Text(
+                                'Follow-up ${date(widget.followUp)}',
+                                style: _small,
+                              ),
+                            const Divider(height: 16),
+                            Row(
+                              children: [
+                                const Icon(
+                                  Icons.edit_note,
+                                  size: 18,
+                                  color: accent,
+                                ),
+                                _space,
+                                Expanded(
+                                  child: Text(
+                                    source,
+                                    style: _small.copyWith(
+                                      color: ink,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
+                      _gap,
                       if ((p['allergies'] ?? '') != '')
                         errorBox('Allergies · ${p['allergies']}'),
-                      _gap,
                       const Text(
-                        'Check against the original conversation. Resolve missing or conflicting words. Keep only the doctor’s final instructions and remove past or rejected medicines.',
+                        'Compare the draft with the transcript. Check who spoke and keep only the doctor’s final instructions.',
                         style: _small,
                       ),
                       if (warnings.isNotEmpty) ...[
@@ -638,41 +794,57 @@ class _ReviewTemplateState extends State<_ReviewTemplate> {
                         errorBox(warnings.map((w) => '• $w').join('\n')),
                       ],
                       _gap,
-                      fieldLabel('Original transcript'),
-                      const SizedBox(height: 4),
-                      TextField(
-                        controller: transcript,
-                        readOnly: true,
-                        minLines: 2,
-                        maxLines: 5,
-                      ),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: TextFieldTapRegion(
-                          child: TextButton.icon(
-                            onPressed: useSelection,
-                            icon: const Icon(Icons.add, size: 16),
-                            label: const Text('Use selected text'),
-                          ),
+                      ExpansionTile(
+                        title: const Text(
+                          'Compare with transcript',
+                          style: _label,
                         ),
+                        dense: true,
+                        tilePadding: const EdgeInsets.symmetric(horizontal: 10),
+                        childrenPadding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                        ),
+                        collapsedBackgroundColor: paper,
+                        backgroundColor: paper,
+                        shape: const RoundedRectangleBorder(
+                          borderRadius: corners,
+                        ),
+                        collapsedShape: const RoundedRectangleBorder(
+                          borderRadius: corners,
+                        ),
+                        children: [
+                          TextField(
+                            controller: transcript,
+                            readOnly: true,
+                            minLines: 2,
+                            maxLines: 5,
+                          ),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: TextFieldTapRegion(
+                              child: TextButton.icon(
+                                onPressed: useSelection,
+                                icon: const Icon(Icons.add, size: 16),
+                                label: const Text('Use selected text'),
+                              ),
+                            ),
+                          ),
+                          if (selectionHint.isNotEmpty) errorBox(selectionHint),
+                        ],
                       ),
-                      if (selectionHint.isNotEmpty) errorBox(selectionHint),
+                      _gap,
                       if (widget.original.values.any((t) => t.isNotEmpty)) ...[
-                        const Text(
-                          'Existing visit text is included. Remove duplicates before applying.',
+                        Text(
+                          widget.original['treatment']!.trim().isNotEmpty
+                              ? 'Existing medicines are included. Remove duplicates and any stopped or changed instructions.'
+                              : 'Existing visit text is included. Remove duplicates before applying.',
                           style: _small,
                         ),
                         _gap,
                       ],
-                      for (final key in [
-                        'complaint',
-                        'treatment',
-                        'advice',
-                        'notes',
-                      ])
-                        field(key),
+                      for (final (i, key) in keys.indexed) field(i + 1, key),
                       const Text(
-                        'Set the follow-up date on the visit form. Only medicines, advice and the follow-up date go on the patient sheet.',
+                        'The report includes the reason for the visit. The prescription only lists medicines, advice and the follow-up date set on the visit form. Both exclude private notes.',
                         style: _small,
                       ),
                       CheckboxListTile(
@@ -680,7 +852,7 @@ class _ReviewTemplateState extends State<_ReviewTemplate> {
                         contentPadding: EdgeInsets.zero,
                         controlAffinity: ListTileControlAffinity.leading,
                         title: const Text(
-                          'I verified the patient, wording, medicines, doses, frequency, duration and precautions.',
+                          'I verified the patient, allergies, wording, medicines, doses, frequency, duration and precautions.',
                           style: _label,
                         ),
                         onChanged: (v) => setState(() => verified = v == true),

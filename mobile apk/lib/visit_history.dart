@@ -40,13 +40,17 @@ Widget _facts(Json visit) => Column(
   ],
 );
 
+enum _Document { visitReport, prescription, sharePrescription, printSummary }
+
 Future<void> _visitDocument(
   BuildContext context,
   Json p,
-  Json v, {
-  bool summary = false,
-  bool share = false,
-}) async {
+  Json v,
+  _Document action,
+) async {
+  final summary = action == _Document.printSummary;
+  final report = action == _Document.visitReport;
+  final share = action == _Document.sharePrescription;
   if (share &&
       !await confirm(
         context,
@@ -63,17 +67,27 @@ Future<void> _visitDocument(
       : clinic['clinicName'];
   final String logo = clinic['logo'] ?? '';
   final id = patientID(p['number']);
-  final lines = [
-    '${summary ? "Consultation summary" : "Prescription"}   /   ${date(v['visitedOn'])}   /   v${v['version']}',
+  final title = switch (action) {
+    _Document.printSummary => 'Consultation summary',
+    _Document.visitReport => 'Consultation report',
+    _ => 'Prescription',
+  };
+  final lines = <String>[
+    '$title   /   ${date(v['visitedOn'])}   /   v${v['version']}',
     '# ${p['name']}',
     '$id    ·    DOB ${date(p['dob'])}    ·    ${p['gender']}',
+    if (summary || report) ...['# Reason for visit', v['complaint'] ?? ''],
+    // The internal printout is the only document that includes private
+    // notes and payments. Patient PDFs use an explicit list of fields.
     if (summary) ...[
-      '# Reason for visit',
-      v['complaint'].toString(),
       for (final e in _items(v).entries) ...['# ${e.key}', e.value],
     ] else ...[
-      '# Rx   /   Treatment and medicines',
-      v['treatment'].toString(),
+      if ((v['treatment'] ?? '').trim().isNotEmpty) ...[
+        report
+            ? '# Treatment and medicines'
+            : '# Rx   /   Treatment and medicines',
+        v['treatment'].toString(),
+      ],
       if ((v['advice'] ?? '') != '') ...[
         '# Advice and precautions',
         v['advice'].toString(),
@@ -99,30 +113,30 @@ Future<void> _visitDocument(
   } else {
     await Native.save(
       pdf,
-      'Prescription-$id-${v['visitedOn']}-v${v['version']}.pdf',
+      '${report ? "Visit-report" : "Prescription"}-$id-${v['visitedOn']}-v${v['version']}.pdf',
       'application/pdf',
     );
   }
 }
 
-class _PrescriptionOptions extends StatefulWidget {
-  const _PrescriptionOptions(this.patient, this.visit);
+class _DocumentOptions extends StatefulWidget {
+  const _DocumentOptions(this.patient, this.visit);
   final Json patient, visit;
   @override
-  State<_PrescriptionOptions> createState() => _PrescriptionOptionsState();
+  State<_DocumentOptions> createState() => _DocumentOptionsState();
 }
 
-class _PrescriptionOptionsState extends State<_PrescriptionOptions> {
+class _DocumentOptionsState extends State<_DocumentOptions> {
   bool busy = false;
   String error = '';
-  Future<void> open(bool share) async {
+  Future<void> open(_Document action) async {
     if (busy) return;
     setState(() {
       busy = true;
       error = '';
     });
     try {
-      await _visitDocument(context, widget.patient, widget.visit, share: share);
+      await _visitDocument(context, widget.patient, widget.visit, action);
     } catch (e) {
       if (mounted) setState(() => error = e.toString());
     } finally {
@@ -133,6 +147,7 @@ class _PrescriptionOptionsState extends State<_PrescriptionOptions> {
   @override
   Widget build(BuildContext context) {
     final p = widget.patient, v = widget.visit;
+    final hasRx = (v['treatment'] ?? '').trim().isNotEmpty;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -141,29 +156,38 @@ class _PrescriptionOptionsState extends State<_PrescriptionOptions> {
           style: _label,
         ),
         _gap,
-        Text(v['treatment']),
+        Text(v['complaint'] ?? ''),
+        if (hasRx) Text(v['treatment']),
         if ((v['advice'] ?? '') != '') Text(v['advice']),
         if ((v['followUp'] ?? '') != '')
           Text('Follow-up · ${date(v['followUp'])}'),
         _gap,
         const Text(
-          'This PDF excludes the transcript, private notes and payments. It has a blank signature line for the doctor.',
+          'The report includes the reason for the visit. PDFs exclude the transcript, private notes and payments. Check and sign before sharing.',
           style: _small,
         ),
         _gap,
         if (error.isNotEmpty) errorBox(error),
         if (busy) const LinearProgressIndicator(),
         FilledButton.icon(
-          onPressed: busy ? null : () => open(false),
+          onPressed: busy ? null : () => open(_Document.visitReport),
           icon: const Icon(Icons.download_outlined, size: 18),
-          label: const Text('Download prescription PDF'),
+          label: const Text('Download visit report PDF'),
         ),
-        _gap,
-        OutlinedButton.icon(
-          onPressed: busy ? null : () => open(true),
-          icon: const Icon(Icons.share_outlined, size: 18),
-          label: const Text('Share on WhatsApp'),
-        ),
+        if (hasRx) ...[
+          _gap,
+          OutlinedButton.icon(
+            onPressed: busy ? null : () => open(_Document.prescription),
+            icon: const Icon(Icons.description_outlined, size: 18),
+            label: const Text('Download prescription PDF'),
+          ),
+          _gap,
+          OutlinedButton.icon(
+            onPressed: busy ? null : () => open(_Document.sharePrescription),
+            icon: const Icon(Icons.share_outlined, size: 18),
+            label: const Text('Share on WhatsApp'),
+          ),
+        ],
         TextButton(
           onPressed: busy ? null : () => Navigator.pop(context),
           child: const Text('Done'),
@@ -286,7 +310,7 @@ class _VisitCardState extends State<VisitCard> {
     }
     if (selected == 'Revision history') await _work(_versions);
     if (selected == 'Print summary')
-      await _work(() => _visitDocument(context, p, v, summary: true));
+      await _work(() => _visitDocument(context, p, v, _Document.printSummary));
   }
 
   @override
@@ -366,12 +390,34 @@ class _VisitCardState extends State<VisitCard> {
                         icon: const Icon(Icons.edit_outlined, size: 16),
                         label: const Text('Edit visit'),
                       ),
-                    if ((v['treatment'] ?? '') != '')
+                    TextButton.icon(
+                      style: link,
+                      onPressed: busy
+                          ? null
+                          : () => _work(
+                              () => _visitDocument(
+                                context,
+                                p,
+                                v,
+                                _Document.visitReport,
+                              ),
+                            ),
+                      icon: const Icon(Icons.download_outlined, size: 16),
+                      label: const Text('Download visit report PDF'),
+                    ),
+                    if ((v['treatment'] ?? '').trim().isNotEmpty)
                       TextButton.icon(
                         style: link,
                         onPressed: busy
                             ? null
-                            : () => _work(() => _visitDocument(context, p, v)),
+                            : () => _work(
+                                () => _visitDocument(
+                                  context,
+                                  p,
+                                  v,
+                                  _Document.prescription,
+                                ),
+                              ),
                         icon: const Icon(Icons.description_outlined, size: 16),
                         label: const Text('Prescription PDF'),
                       ),
@@ -381,8 +427,12 @@ class _VisitCardState extends State<VisitCard> {
                         onPressed: busy
                             ? null
                             : () => _work(
-                                () =>
-                                    _visitDocument(context, p, v, share: true),
+                                () => _visitDocument(
+                                  context,
+                                  p,
+                                  v,
+                                  _Document.sharePrescription,
+                                ),
                               ),
                         icon: const Icon(Icons.share_outlined, size: 16),
                         label: const Text('Share on WhatsApp'),
