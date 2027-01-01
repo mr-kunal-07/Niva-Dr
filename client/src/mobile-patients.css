@@ -39,7 +39,7 @@
     place-items: center;
     width: 44px;
     height: 44px;
-    color: var(--green);
+    color: var(--accent-text);
   }
   .patient-entry {
     display: flex;
@@ -65,7 +65,7 @@
     align-items: stretch;
   }
   .phone-tabs {
-    background: #e9f2ef;
+    background: #e5e7eb;
     border-radius: 8px;
     padding: 3px;
     position: sticky;
@@ -76,14 +76,14 @@
     flex: 1;
     min-height: 44px;
     font-size: clamp(12px, 3.35vw, 14px);
-    color: #435f59;
+    color: #374151;
     font-weight: 580;
   }
   .phone-tabs button[aria-pressed="true"] {
-    color: var(--green);
+    color: var(--accent-text);
     background: #fff;
     border-radius: 8px;
-    box-shadow: 0 2px 5px #12332213;
+    box-shadow: 0 2px 5px #11182713;
   }
   .phone-totals > div {
     flex: 1;

@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44">
-<g fill="#08725e">
+<g fill="#f97316">
 <path d="M5 5h8a8 8 0 0 1 8 8v8h-8a8 8 0 0 1-8-8Z"/>
 <path d="M23 23h8a8 8 0 0 1 8 8v8h-8a8 8 0 0 1-8-8Z"/>
 <path d="M5 39v-8a8 8 0 0 1 8-8h8v8a8 8 0 0 1-8 8Z"/>
-<path fill="#65b598" d="M23 21v-8a8 8 0 0 1 8-8h8v8a8 8 0 0 1-8 8Z"/>
+<path fill="#fdba74" d="M23 21v-8a8 8 0 0 1 8-8h8v8a8 8 0 0 1-8 8Z"/>
 </g></svg>

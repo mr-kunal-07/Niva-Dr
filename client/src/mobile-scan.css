@@ -19,7 +19,7 @@
   flex: 1;
   min-height: 150px;
   min-width: 0;
-  background: #142a25;
+  background: #111827;
   border-radius: 8px;
   overflow: auto;
   overscroll-behavior: contain;
@@ -46,8 +46,8 @@
 }
 .scan-boundary {
   position: absolute;
-  border: 2px solid #98ffde;
-  box-shadow: 0 0 0 200vh #08161597;
+  border: 2px solid #fdba74;
+  box-shadow: 0 0 0 200vh #11182797;
   background-image:
     linear-gradient(to right, #fff8 1px, transparent 1px),
     linear-gradient(to bottom, #fff8 1px, transparent 1px);
@@ -69,7 +69,7 @@
   width: 16px;
   border-radius: 8px;
   background: white;
-  border: 3px solid var(--green);
+  border: 3px solid var(--accent-text);
   box-shadow: 0 2px 6px #0004;
 }
 .scan-tools,
@@ -90,7 +90,7 @@
   gap: 3px;
   padding: 8px 0;
   font-size: 12px;
-  color: var(--green);
+  color: var(--accent-text);
   font-weight: 600;
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -100,8 +100,8 @@
   height: 20px;
 }
 .scan-tools [aria-pressed="true"] {
-  background: var(--mint);
-  border-color: var(--green);
+  background: var(--accent-soft);
+  border-color: var(--accent-text);
 }
 .scan-zoom {
   display: flex;
@@ -121,7 +121,7 @@
   min-width: 0;
   margin: 0;
   border: none;
-  accent-color: var(--green);
+  accent-color: var(--accent-text);
   padding: 0;
   min-height: 44px;
 }
@@ -164,6 +164,6 @@
   }
   .visit-form .reports .scan-capacity {
     display: block;
-    color: var(--green);
+    color: var(--accent-text);
   }
 }

@@ -14,7 +14,8 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 4px;
     padding: 3px;
-    background: #eaf2ef;
+    background: #fff;
+    border: 1px solid var(--line);
     border-radius: 8px;
   }
   .mobile-return-filters button {
@@ -28,17 +29,17 @@
     font-weight: 550;
     border-radius: 8px;
     padding: 6px 3px;
-    color: #506760;
+    color: var(--muted);
   }
   .mobile-return-filters button[aria-pressed="true"] {
-    background: white;
-    color: var(--green);
-    box-shadow: 0 1px 4px #102c2412;
+    background: var(--accent);
+    color: var(--accent-ink);
+    font-weight: 650;
   }
   .mobile-return-filters strong {
     padding: 2px 5px;
-    background: #d8eae4;
-    color: #086859;
+    background: var(--accent-soft);
+    color: var(--accent-text);
     border-radius: 8px;
   }
   .mobile-return-filters button:first-child strong {
@@ -86,7 +87,7 @@
   .mobile-returns .secondary {
     min-height: 44px;
     padding-inline: 5px;
-    color: var(--green);
+    color: var(--accent-text);
   }
   .mobile-return-help {
     padding-inline: 6px;
@@ -116,7 +117,7 @@
     min-height: 44px;
   }
   .mobile-history-toggle svg:first-child {
-    color: var(--green);
+    color: var(--accent-text);
   }
   .mobile-history-toggle svg:last-child {
     margin-left: auto;

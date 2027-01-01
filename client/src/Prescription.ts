@@ -40,7 +40,7 @@ export async function generatePrescription(
     page++;
     ctx.fillStyle = "white";
     ctx.fillRect(0, 0, 1240, 1754);
-    ctx.fillStyle = "#066955";
+    ctx.fillStyle = "#b84408";
     ctx.fillRect(0, 0, 1240, 16);
     if (clinic.logo) ctx.drawImage(logo, 80, 64, 90, 90);
     const offset = clinic.logo ? 190 : 80;
@@ -52,9 +52,9 @@ export async function generatePrescription(
       offset,
       148,
     );
-    ctx.fillStyle = "#dae9e6";
+    ctx.fillStyle = "#e5e7eb";
     ctx.fillRect(80, 184, 1080, 2);
-    ctx.fillStyle = "#122f2c";
+    ctx.fillStyle = "#111827";
     ctx.font = "bold 32px sans-serif";
     ctx.fillText(p.name, 80, 250, 1050);
     ctx.font = "26px sans-serif";
@@ -90,7 +90,7 @@ export async function generatePrescription(
       await finish();
       start();
     }
-    ctx.fillStyle = "#066955";
+    ctx.fillStyle = "#b84408";
     ctx.font = "bold 30px sans-serif";
     ctx.fillText(title, 80, y);
     y += 55;
@@ -121,7 +121,7 @@ export async function generatePrescription(
         await finish();
         start();
       }
-      ctx.fillStyle = "#122f2c";
+      ctx.fillStyle = "#111827";
       ctx.font = "29px sans-serif";
       ctx.fillText(line, 80, y);
       y += 46;

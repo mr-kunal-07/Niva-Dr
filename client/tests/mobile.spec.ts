@@ -59,6 +59,15 @@ test("mobile dashboard and persistent visit actions", async ({ page: p }) => {
   });
   await button("30 days").click();
   await expect(p.locator(".day")).toHaveCount(30);
+  const analytics = button("Analytics");
+  await expect(analytics).toHaveAttribute("aria-expanded", "true");
+  await analytics.click();
+  await expect(p.locator("#clinic-charts")).toBeHidden();
+  await button("Daily breakdown").click();
+  await expect(p.getByRole("dialog")).toContainText("Paid");
+  await p.keyboard.press("Escape");
+  await analytics.click();
+  await expect(p.locator(".day").last()).toBeVisible();
   await p.goto(path);
   await button("Record visit").click();
   const save = button("Save visit");

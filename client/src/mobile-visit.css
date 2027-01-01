@@ -52,7 +52,7 @@
     overflow: hidden;
   }
   .visit-id small {
-    color: var(--green);
+    color: var(--accent-text);
     font-size: 12px;
     grid-row: 2;
   }
@@ -96,7 +96,7 @@
   }
   .visit-scroll .visit-panel {
     display: grid;
-    grid-template-columns: minmax(0,1fr);
+    grid-template-columns: minmax(0, 1fr);
     gap: 8px;
     min-width: 0;
   }
@@ -105,7 +105,7 @@
     min-height: 46px;
     background: var(--paper);
     border: 1px solid var(--line);
-    color: var(--green);
+    color: var(--accent-text);
     font-weight: 600;
     display: flex;
     align-items: center;
@@ -131,7 +131,7 @@
     margin-left: 0;
   }
   .visit-scroll .visit-toggle[aria-expanded="true"] {
-    background: var(--mint);
+    background: var(--accent-soft);
   }
   .visit-scroll .visit-toggle[aria-expanded="true"] svg:last-child {
     transform: rotate(180deg);
@@ -230,7 +230,7 @@
     background: white;
     border: 1px solid var(--line);
     border-radius: 8px;
-    box-shadow: 0 4px 24px #16353021;
+    box-shadow: 0 4px 24px #11182721;
   }
   .visit-form .visit-save.actions button,
   .visit-confirm .actions button,
@@ -295,7 +295,7 @@
     font-size: 13px;
   }
   .visit-billing .settled {
-    color: var(--green);
+    color: var(--accent-text);
   }
   .visit .visit-actions {
     margin-block: 6px 0;

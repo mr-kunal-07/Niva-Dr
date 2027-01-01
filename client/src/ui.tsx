@@ -93,10 +93,10 @@ export function Empty({
     <div className="empty">
       <span className="illustration" aria-hidden="true">
         <svg viewBox="0 0 112 60" fill="none">
-          <path d="M5 49Q-5 22 35 21T78 7Q112 8 107 48Z" fill="#e4f6f0" />
+          <path d="M5 49Q-5 22 35 21T78 7Q112 8 107 48Z" fill="#fff1e3" />
           <path
             d="M3 49h106M17 21h8m-4-4v8m65 5h9m-4-4v8"
-            stroke="#65b399"
+            stroke="#f97316"
             strokeWidth="1.8"
             strokeLinecap="round"
           />
@@ -107,7 +107,7 @@ export function Empty({
             height="44"
             rx="8"
             fill="white"
-            stroke="#87c9b6"
+            stroke="#fdba74"
             strokeWidth="1.6"
           />
         </svg>

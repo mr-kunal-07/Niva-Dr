@@ -186,6 +186,13 @@ test("consultation draft, corrections, payments, documents, reminders and dashbo
   await expect(p.locator(".metric").nth(2)).toContainText(
     "₹" + (baseline.paid + 120).toLocaleString("en-IN"),
   );
+  await expect(p.locator(".daily-revenue")).toContainText("Previous day");
+  await button("Revenue details").click();
+  const details = p.getByRole("dialog");
+  await expect(details).toContainText("Selected period");
+  await expect(details).toContainText("Previous day");
+  await p.keyboard.press("Escape");
+  await expect(details).toHaveCount(0);
   await field("From").fill(display(1));
   await expect(p.getByRole("alert")).toBeVisible();
   await button("7 days").click();

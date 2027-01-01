@@ -1,4 +1,12 @@
 @media (max-width: 770px) {
+  .recent-title {
+    flex-wrap: wrap;
+    gap: 1px 8px;
+  }
+  .recent-title small {
+    font-weight: 500;
+    letter-spacing: normal;
+  }
   .page-title.morning {
     display: contents;
   }
@@ -47,7 +55,7 @@
   }
   .periods.switch button {
     flex: 1 1 auto;
-    min-height: 39px;
+    min-height: 44px;
     font-size: clamp(11px, 3.25vw, 14px);
     padding: 4px 2px;
   }
@@ -61,27 +69,9 @@
     padding: 9px 11px;
     align-content: start;
   }
-  .metric.mobile-metric > span:first-child {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 13px;
-    font-weight: 580;
-    color: #355750;
-  }
-  .mobile-metric > span svg {
-    color: var(--green);
+  .metric.mobile-metric .metric-label svg {
     width: 16px;
     height: 16px;
-  }
-  .mobile-metric:nth-child(2) > span svg {
-    color: #6763be;
-  }
-  .mobile-metric:nth-child(3) > span svg {
-    color: #a15f13;
-  }
-  .mobile-metric:nth-child(4) > span svg {
-    color: #3974ad;
   }
   .metric.mobile-metric .value {
     font-size: 22px;
@@ -93,7 +83,7 @@
   }
   .metric.mobile-metric:active,
   .analytics-toggle:active {
-    background: #e7f5f1;
+    background: var(--accent-soft);
   }
   .columns.dash > .card.padded {
     padding: 5px 12px;
@@ -131,8 +121,12 @@
     min-height: 44px;
     width: 44px;
     font-size: 16px;
-    background: var(--mint);
+    color: var(--ink);
+    background: var(--paper);
     border-radius: 8px;
+  }
+  .dash .daily-list .link.whatsapp {
+    background: #e2f8eb;
   }
   .dash .quiet-day {
     color: var(--muted);
@@ -142,12 +136,22 @@
   }
   .dash .quiet-day > svg {
     margin-left: 0;
-    color: var(--green);
+    color: var(--accent-text);
   }
   .dash .quiet-day > span {
     margin-left: auto;
-    color: var(--green);
+    color: var(--accent-text);
     font-weight: 600;
+  }
+  .analytics-head {
+    display: flex;
+    padding-right: 12px;
+    gap: 6px;
+    align-items: center;
+  }
+  .analytics-head .link {
+    min-height: 44px;
+    white-space: nowrap;
   }
   .analytics-toggle {
     padding: 10px 12px;
@@ -162,14 +166,10 @@
     align-items: center;
   }
   .analytics-toggle svg {
-    color: var(--green);
+    color: var(--accent-text);
   }
   .analytics-toggle[aria-expanded="true"] > svg {
     transform: rotate(180deg);
-  }
-  #clinic-charts > .link {
-    min-height: 44px;
-    padding: 0 12px;
   }
   #clinic-charts > .activity {
     border: 0;
@@ -178,31 +178,36 @@
     background: transparent;
     border-top: 1px solid var(--line);
   }
-  .metric-details > .between {
-    align-items: start;
-  }
-  .metric-details > .between > div {
-    min-width: 0;
-  }
-  .daily-results {
-    font-size: 12px;
-    font-variant-numeric: tabular-nums;
-  }
-  .daily-results > div {
-    display: grid;
-    align-items: center;
-    grid-template-columns: 84px 1fr 1fr 2fr;
-    gap: 4px;
-    text-align: right;
-    min-height: 40px;
-    border-bottom: 1px solid var(--line);
-    overflow-wrap: anywhere;
-  }
-  .daily-results > div > :first-child {
-    text-align: left;
-  }
+}
+.metric-details > .between {
+  align-items: start;
+}
+.metric-details > .between > div {
+  min-width: 0;
+}
+.daily-results {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.daily-results > div {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 84px 1fr 1fr 2fr;
+  gap: 4px;
+  text-align: right;
+  min-height: 40px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.daily-results > div > :first-child {
+  text-align: left;
 }
 @media (max-width: 360px) {
+  .recent-title {
+    flex-direction: column;
+    align-items: flex-start;
+    font-size: 15px;
+  }
   .metric.mobile-metric {
     padding: 8px;
   }

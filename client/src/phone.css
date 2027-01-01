@@ -5,7 +5,7 @@
   }
   .sidebar {
     padding: 5px 4px calc(5px + env(safe-area-inset-bottom));
-    box-shadow: 0 -2px 12px #15393206;
+    box-shadow: 0 -2px 12px #11182706;
     z-index: 7;
   }
   .sidebar nav {
@@ -77,9 +77,6 @@
     min-width: 44px;
     min-height: 44px;
   }
-  .phone-typing .auth .scene {
-    display: none;
-  }
   dialog[open] {
     max-height: calc(var(--phone-height, 100dvh) - 16px);
     overscroll-behavior: contain;
@@ -131,7 +128,7 @@
     margin: 0;
     border-radius: 8px 8px 0 0;
     padding-bottom: env(safe-area-inset-bottom);
-    box-shadow: 0 -8px 32px #163e3820;
+    box-shadow: 0 -8px 32px #11182720;
   }
   dialog.phone-sheet > header {
     min-height: 54px;
@@ -150,7 +147,7 @@
     width: 36px;
     height: 4px;
     border-radius: 8px;
-    background: #ccdad7;
+    background: #d1d5db;
   }
   dialog.phone-sheet .stack > .actions.end {
     flex-wrap: wrap;
@@ -241,7 +238,7 @@
   .phone-options a:active,
   .phone-sheet .link:active,
   .sidebar nav a:active {
-    background-color: #e0f1eb;
+    background-color: #ffedd5;
     border-radius: 8px;
   }
 }

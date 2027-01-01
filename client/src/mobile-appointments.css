@@ -39,7 +39,7 @@
     align-items: center;
     justify-content: center;
     gap: 6px;
-    color: var(--green);
+    color: var(--accent-text);
     font-weight: 660;
     min-width: 0;
     overflow-wrap: anywhere;
@@ -73,15 +73,15 @@
     font-size: 11px;
   }
   .apt-day-strip [aria-current="date"] {
-    color: var(--green);
-    border-color: #b7dfd3;
+    color: var(--accent-text);
+    border-color: #fdba74;
   }
   .apt-day-strip [aria-pressed="true"] {
-    background: var(--green);
-    color: white;
+    background: var(--accent);
+    color: var(--accent-ink);
   }
   .apt-day-strip [aria-pressed="true"] small {
-    color: white;
+    color: var(--accent-ink);
   }
   .apt-calendar {
     touch-action: pan-y pinch-zoom;

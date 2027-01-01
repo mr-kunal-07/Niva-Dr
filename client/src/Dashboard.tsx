@@ -8,6 +8,7 @@ import {
   Phone,
   UserRoundPlus,
   CalendarCheck2,
+  CalendarDays,
   ChevronRight,
   Plus,
   IndianRupee,
@@ -39,11 +40,16 @@ const money = (n: number) =>
 function comparison(value: number, last: number) {
   if (!last) return value ? "New this period" : "No change";
   const delta = ((value - last) / last) * 100;
-  return delta
-    ? (delta > 0 ? "↑ " : "↓ ") +
-        Math.abs(delta).toLocaleString("en-IN", { maximumFractionDigits: 1 }) +
-        "% vs prior"
-    : "No change";
+  if (!delta) return "No change";
+  return (
+    <>
+      <span className={delta > 0 ? "increase" : "decrease"}>
+        {delta > 0 ? "↑ " : "↓ "}
+        {Math.abs(delta).toLocaleString("en-IN", { maximumFractionDigits: 1 })}%
+      </span>{" "}
+      vs prior
+    </>
+  );
 }
 function periodBins(points: Point[]) {
   const step = Math.ceil(points.length / 31);
@@ -72,70 +78,106 @@ function periodBins(points: Point[]) {
 }
 function Trend({ points: daily }: { points: Point[] }) {
   const points = periodBins(daily);
+  const [index, highlight] = useState<number>();
+  const current =
+    index !== undefined && points[index]
+      ? points[index]
+      : points[points.length - 1];
   const max = Math.max(4, ...points.map((d) => Math.max(d.visits, d.patients)));
   const step = Math.ceil(max / 4);
   return (
     <div
-      className="chart"
+      className="activity-plot"
       aria-label="Visits and new registrations by day"
       role="figure"
     >
-      {[4, 3, 2, 1, 0].map((i) => (
-        <div className="rule" key={i} style={{ top: (4 - i) * 25 + "%" }}>
-          <small>{step * i}</small>
-        </div>
-      ))}
-      <div
-        className={
-          points.length > 7 || points[0].label.includes("/")
-            ? "bars month"
-            : "bars"
-        }
-      >
-        {points.map((p, i) => (
-          <div
-            className="day"
-            key={i}
-            tabIndex={0}
-            aria-label={
-              p.label +
-              ", " +
-              p.visits +
-              " visits, " +
-              p.patients +
-              " registrations"
-            }
-          >
-            <span style={{ height: (p.visits * 25) / step + "%" }} />
-            <span style={{ height: (p.patients * 25) / step + "%" }} />
-            {(!p.label.includes("/") ||
-              i === 0 ||
-              i === points.length - 1 ||
-              (points.length > 5 && i === Math.floor(points.length / 2))) && (
-              <small>
-                {i === points.length - 1
-                  ? p.label.slice(-10)
-                  : p.label.slice(0, 10)}
-              </small>
-            )}
-            <div className="tooltip">
-              {p.label}
-              <br />
-              {p.visits} visits
-              <br />
-              {p.patients} new
-            </div>
+      <div className="between chart-summary">
+        <small>{current.label}</small>
+        <strong>
+          {current.visits} visits · {current.patients} new
+        </strong>
+      </div>
+      <div className="chart" onMouseLeave={() => highlight(undefined)}>
+        {[4, 3, 2, 1, 0].map((i) => (
+          <div className="rule" key={i} style={{ top: (4 - i) * 25 + "%" }}>
+            <small>{step * i}</small>
           </div>
         ))}
+        <div
+          className={
+            points.length > 7 || points[0].label.includes("/")
+              ? "bars month"
+              : "bars"
+          }
+        >
+          {points.map((p, i) => (
+            <button
+              type="button"
+              className="day"
+              key={i}
+              onFocus={() => highlight(i)}
+              onMouseEnter={() => highlight(i)}
+              onClick={() => highlight(i)}
+              aria-label={
+                p.label +
+                ", " +
+                p.visits +
+                " visits, " +
+                p.patients +
+                " registrations"
+              }
+            >
+              <span style={{ height: (p.visits * 25) / step + "%" }} />
+              <span style={{ height: (p.patients * 25) / step + "%" }} />
+              {(!p.label.includes("/") ||
+                i === 0 ||
+                i === points.length - 1 ||
+                (points.length > 5 && i === Math.floor(points.length / 2))) && (
+                <small>
+                  {i === points.length - 1
+                    ? p.label.slice(-10)
+                    : p.label.slice(0, 10)}
+                </small>
+              )}
+            </button>
+          ))}
+        </div>
       </div>
     </div>
   );
 }
 
-function Revenue({ daily }: { daily: Point[] }) {
+function Revenue({ daily, previous }: { daily: Point[]; previous: number }) {
   const bins = periodBins(daily);
   const max = Math.max(...bins.map((d) => d.paid), 1);
   const [hover, setHover] = useState<number>();
+  if (bins.length === 1) {
+    const limit = Math.max(max, previous);
+    return (
+      <div
+        className="revenue-chart daily-revenue"
+        role="figure"
+        aria-label="Payments by visit date"
+      >
+        {(
+          [
+            [bins[0].label, bins[0].paid],
+            ["Previous day", previous],
+          ] as const
+        ).map(([label, amount]) => (
+          <div key={label}>
+            <div className="between chart-summary">
+              <small>{label}</small>
+              <strong>{money(amount)}</strong>
+            </div>
+            <div className="amount-track">
+              <span style={{ width: (amount * 100) / limit + "%" }} />
+            </div>
+          </div>
+        ))}
+      </div>
+    );
+  }
   const i = hover !== undefined && bins[hover] ? hover : bins.length - 1;
   const x = (idx: number) => ((idx + 0.5) * 500) / bins.length;
   const y = (idx: number) => 132 - (bins[idx].paid / max) * 114;
@@ -146,7 +188,7 @@ function Revenue({ daily }: { daily: Point[] }) {
       role="figure"
       aria-label="Payments by visit date"
     >
-      <div className="between">
+      <div className="between chart-summary">
         <small>{bins[i].label}</small>
         <strong>{money(bins[i].paid)}</strong>
       </div>
@@ -158,15 +200,15 @@ function Revenue({ daily }: { daily: Point[] }) {
         >
           <defs>
             <linearGradient id="wash" x2="0" y2="1">
-              <stop stopColor="#4c87ed" stopOpacity=".24" />
-              <stop offset="1" stopColor="#4c87ed" stopOpacity=".02" />
+              <stop stopColor="var(--accent)" stopOpacity=".24" />
+              <stop offset="1" stopColor="var(--accent)" stopOpacity=".02" />
             </linearGradient>
           </defs>
           {[18, 56, 94, 132].map((v) => (
             <path
               key={v}
               d={"M0 " + v + "H500"}
-              stroke="#d9e7e4"
+              stroke="var(--line)"
               strokeDasharray="3 3"
             />
           ))}
@@ -176,12 +218,18 @@ function Revenue({ daily }: { daily: Point[] }) {
           />
           <polyline
             points={line}
-            stroke="#3574ce"
+            stroke="var(--accent)"
             strokeWidth="2.6"
             fill="none"
             vectorEffect="non-scaling-stroke"
           />
-          <circle cx={x(i)} cy={y(i)} r="4" fill="#3574ce" />
+          <circle
+            cx={x(i)}
+            cy={y(i)}
+            r="5"
+            stroke="white"
+            fill="var(--accent)"
+          />
         </svg>
         {bins.map((p, j) => (
           <button
@@ -193,9 +241,21 @@ function Revenue({ daily }: { daily: Point[] }) {
           />
         ))}
       </div>
-      <div className="between">
-        <small>{daily[0].label}</small>
-        {daily.length > 1 && <small>{daily[daily.length - 1].label}</small>}
+      <div
+        className={
+          bins.length <= 7 && !bins[0].label.includes("/")
+            ? "chart-labels"
+            : "between chart-ends"
+        }
+      >
+        {bins.length <= 7 && !bins[0].label.includes("/") ? (
+          bins.map((point, j) => <small key={j}>{point.label}</small>)
+        ) : (
+          <>
+            <small>{daily[0].label}</small>
+            <small>{daily[daily.length - 1].label}</small>
+          </>
+        )}
       </div>
     </div>
   );
@@ -227,7 +287,7 @@ function PatientSearch() {
       <input
         type="search"
         aria-label="Search patients"
-        placeholder="Search name, mobile or ID"
+        placeholder="Name, mobile or ID"
         maxLength={120}
         value={q}
         onFocus={() => setOpen(true)}
@@ -375,10 +435,7 @@ function MetricDetail({
 export function Dashboard() {
   const mobile = useMobile();
   const [detail, inspect] = useState<Detail>();
-  const [expanded, expand] = useState(false);
-  useEffect(() => {
-    if (!mobile) inspect(undefined);
-  }, [mobile]);
+  const [showCharts, expand] = useState<boolean>();
   const [period, set] = useState("week");
   const [from, setFrom] = useState(today(-6)),
     [to, setTo] = useState(today());
@@ -408,6 +465,7 @@ export function Dashboard() {
     return () => clearInterval(t);
   }, []);
   const s = stats.data;
+  const expanded = showCharts ?? !!(s?.visits || s?.newPatients || s?.paid);
   const count = (s?.overdue ?? 0) + (s?.dueToday.length ?? 0) + active.length;
   const cards = s
     ? ([
@@ -433,7 +491,9 @@ export function Dashboard() {
           "Follow-ups",
           s.followUps,
           CalendarCheck2,
-          s.overdue + " overdue today",
+          <span className={s.overdue ? "decrease" : undefined}>
+            {s.overdue} overdue today
+          </span>,
         ],
       ] as const)
     : [];
@@ -462,7 +522,7 @@ export function Dashboard() {
           </div>
         </div>
         {s.visits + s.newPatients ? (
-          <Trend points={s.trend} />
+          <Trend key={period + from + to} points={s.trend} />
         ) : (
           <Empty
             icon={Stethoscope}
@@ -482,7 +542,11 @@ export function Dashboard() {
           <small>Paid amount by visit date</small>
         </div>
         {s.paid ? (
-          <Revenue key={period + from + to} daily={s.trend} />
+          <Revenue
+            key={period + from + to}
+            daily={s.trend}
+            previous={s.previousPaid}
+          />
         ) : (
           <Empty
             icon={IndianRupee}
@@ -499,13 +563,11 @@ export function Dashboard() {
   ) : null;
   const todayRows = s ? (
     <>
-      <section className="card padded">
+      <section className="card padded day-panel">
         <div className="between">
           <h2>
             Today’s patient queue
-            {mobile && active.length > 0 && (
-              <span className="pill">{active.length}</span>
-            )}
+            {active.length > 0 && <span className="pill">{active.length}</span>}
           </h2>
           <Link className="link" to="/appointments">
             {mobile ? "View all" : "Calendar"} <ChevronRight />
@@ -544,11 +606,11 @@ export function Dashboard() {
           </Empty>
         )}
       </section>
-      <section className="card padded">
+      <section className="card padded day-panel">
         <div className="between">
           <h2>
             Today’s follow-ups
-            {mobile && s.dueToday.length > 0 && (
+            {s.dueToday.length > 0 && (
               <span className="pill">{s.dueToday.length}</span>
             )}
           </h2>
@@ -566,16 +628,18 @@ export function Dashboard() {
                   aria-label={mobile ? "Call " + p.name : undefined}
                   href={"tel:" + p.phone}
                 >
-                  {mobile ? <Phone /> : "Call"}
+                  <Phone />
+                  {!mobile && "Call"}
                 </a>
                 <a
-                  className="link"
+                  className="link whatsapp"
                   aria-label={mobile ? "WhatsApp " + p.name : undefined}
                   target="_blank"
                   rel="noreferrer"
                   href={"https://wa.me/" + p.phone.replace(/\D/g, "")}
                 >
-                  {mobile ? <MessageCircle /> : "WhatsApp"}
+                  <MessageCircle />
+                  {!mobile && "WhatsApp"}
                 </a>
               </div>
             ))}
@@ -606,7 +670,7 @@ export function Dashboard() {
   ) : null;
   return (
     <>
-      {s && mobile && detail && (
+      {s && detail && (
         <MetricDetail
           label={detail}
           s={s}
@@ -617,7 +681,6 @@ export function Dashboard() {
       )}
       <div className="page-title morning">
         <div>
-          {!mobile && <small>Dashboard</small>}
           <h1 aria-label="Dashboard">
             Good {hour < 12 ? "morning" : hour < 17 ? "afternoon" : "evening"},
             Doctor
@@ -630,6 +693,11 @@ export function Dashboard() {
           )}
         </div>
         <div className="actions">
+          {!mobile && (
+            <Link className="secondary add-walk-in" to="/appointments?walkin=1">
+              <UserRoundPlus /> Walk-in
+            </Link>
+          )}
           <PatientSearch />
           <button
             className="secondary alert-button"
@@ -726,13 +794,18 @@ export function Dashboard() {
             />
           </div>
         ) : mobile ? null : (
-          <small>
-            Compared with the previous{" "}
-            {period === "week"
-              ? "7 days"
-              : period === "month"
-                ? "30 days"
-                : "day"}
+          <small className="period-summary">
+            <CalendarDays />
+            {date(first)}
+            {first !== last && " – " + date(last)}
+            <span>
+              Compared with the previous{" "}
+              {period === "week"
+                ? "7 days"
+                : period === "month"
+                  ? "30 days"
+                  : "day"}
+            </span>
           </small>
         )}
       </div>
@@ -741,56 +814,44 @@ export function Dashboard() {
       ) : s ? (
         <div className="stack">
           <div className="metrics">
-            {cards.map(([name, value, Icon, hint], i) =>
-              mobile ? (
-                <button
-                  type="button"
-                  key={name}
-                  className="card metric mobile-metric"
-                  onClick={() => inspect(name)}
-                  aria-label={name + " details"}
-                  aria-haspopup="dialog"
-                >
-                  <span>
-                    <Icon />
-                    {name}
-                  </span>
-                  <span className="value">{value.toLocaleString("en-IN")}</span>
-                  <small>{hint}</small>
-                </button>
-              ) : (
-                <div className="card metric" key={name}>
-                  <span className={"tile tone" + i}>
-                    <Icon />
-                  </span>
-                  <div>
-                    <span>{name}</span>
-                    <div className="value">{value.toLocaleString("en-IN")}</div>
-                    <small>{hint}</small>
-                  </div>
-                </div>
-              ),
-            )}
+            {cards.map(([name, value, Icon, hint]) => (
+              <button
+                type="button"
+                key={name}
+                className={mobile ? "card metric mobile-metric" : "card metric"}
+                onClick={() => inspect(name)}
+                aria-label={name + " details"}
+                aria-description={value.toLocaleString("en-IN")}
+                aria-haspopup="dialog"
+              >
+                <span className="metric-label">
+                  {name}
+                  <Icon />
+                </span>
+                <span className="value">{value.toLocaleString("en-IN")}</span>
+                <small>{hint}</small>
+              </button>
+            ))}
           </div>
           <div className="columns dash">
             {mobile ? (
               <>
                 {todayRows}
                 <section className="card mobile-analytics">
-                  <button
-                    type="button"
-                    className="between analytics-toggle"
-                    aria-expanded={expanded}
-                    aria-controls="clinic-charts"
-                    onClick={() => expand(!expanded)}
-                  >
-                    <span>
-                      <ChartNoAxesCombined />
-                      Analytics
-                    </span>
-                    <ChevronDown />
-                  </button>
-                  <div id="clinic-charts" hidden={!expanded}>
+                  <div className="analytics-head">
+                    <button
+                      type="button"
+                      className="between analytics-toggle"
+                      aria-expanded={expanded}
+                      aria-controls="clinic-charts"
+                      onClick={() => expand(!expanded)}
+                    >
+                      <span>
+                        <ChartNoAxesCombined />
+                        Analytics
+                      </span>
+                      <ChevronDown />
+                    </button>
                     <button
                       type="button"
                       className="link"
@@ -798,6 +859,8 @@ export function Dashboard() {
                     >
                       Daily breakdown <ChevronRight />
                     </button>
+                  </div>
+                  <div id="clinic-charts" hidden={!expanded}>
                     {charts}
                   </div>
                 </section>
@@ -811,8 +874,9 @@ export function Dashboard() {
           </div>
           <section className="card padded">
             <div className="between">
-              <h2>
-                Recent patients <small> · {s.patients} active</small>
+              <h2 className="recent-title">
+                Recent patients{" "}
+                <small>{s.patients.toLocaleString("en-IN")} active</small>
               </h2>
               <Link to="/patients" className="link">
                 View all <ChevronRight />

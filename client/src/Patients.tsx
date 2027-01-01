@@ -106,7 +106,11 @@ export function Patients() {
             <Search />
             <input
               type="search"
-              placeholder="Search name, mobile or patient ID"
+              placeholder={
+                phone
+                  ? "Name, mobile or ID"
+                  : "Search name, mobile or patient ID"
+              }
               aria-label="Search patients"
               maxLength={120}
               value={query}
